@@ -87,6 +87,10 @@ Use **PATCH /files/{file_id}** with the file's existing ID. Send `filename` to r
 
 If the destination already has that name, HomeCloud adds a numbered suffix. The download ID stays the same.
 
+### Delete a file
+
+Use **DELETE /files/{file_id}** with an ID you own. The file disappears from your list immediately and new download requests return `404`. A download already underway can finish. HomeCloud then removes the stored bytes. If disk cleanup fails, HomeCloud retries it on the next startup.
+
 ## Files and troubleshooting
 
 | Path | Purpose |

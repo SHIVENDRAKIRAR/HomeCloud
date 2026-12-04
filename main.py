@@ -14,11 +14,13 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, SecretStr
 from starlette.concurrency import run_in_threadpool
 
+from blobs import DownloadResponse, cleanup_blob, retry_pending_cleanup
 from database import upgrade_database
 from sessions import SESSION_LIFETIME_SECONDS, close_session, open_session, session_owner, token_digest
 from storage import (
     STORAGE_DIR,
     create_folder,
+    delete_upload,
     find_upload_name,
     list_folders,
     list_uploads,
@@ -67,6 +69,7 @@ CurrentSession = Annotated[ActiveSession, Depends(require_session)]
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     await run_in_threadpool(upgrade_database, STORAGE_DIR / "uploads.sqlite3")
+    await run_in_threadpool(retry_pending_cleanup, STORAGE_DIR)
     yield
 
 
@@ -180,17 +183,10 @@ def files(session: CurrentSession, folder_id: FolderId = None) -> list[dict[str,
 @app.get("/files/{file_id}", response_class=FileResponse)
 def download(file_id: str, session: CurrentSession) -> FileResponse:
     filename = find_upload_name(STORAGE_DIR, session.user_id, file_id)
-    if filename is None:
+    if filename is None or not validate_filename(file_id):
         raise HTTPException(status_code=404, detail="File not found.")
 
-    blob_dir = (STORAGE_DIR / "blobs").resolve()
-    blob_path = (blob_dir / file_id).resolve()
-    if blob_path.parent != blob_dir or not blob_path.is_file():
-        raise HTTPException(status_code=404, detail="File not found.")
-
-    return FileResponse(
-        blob_path, filename=filename, media_type="application/octet-stream", headers={"Cache-Control": "no-store"}
-    )
+    return DownloadResponse(STORAGE_DIR, file_id, filename)
 
 
 @app.patch("/files/{file_id}")
@@ -204,3 +200,11 @@ def change_file(file_id: str, changes: FileUpdate, session: CurrentSession) -> d
     if updated is None:
         raise HTTPException(status_code=404, detail="File or folder not found.")
     return updated
+
+
+@app.delete("/files/{file_id}", status_code=204)
+def remove_file(file_id: str, session: CurrentSession) -> Response:
+    if not delete_upload(STORAGE_DIR, session.user_id, file_id):
+        raise HTTPException(status_code=404, detail="File not found.")
+    cleanup_blob(STORAGE_DIR, file_id)
+    return Response(status_code=204)

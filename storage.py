@@ -81,6 +81,16 @@ def find_owned_upload(database: sqlite3.Connection, owner_id: int, file_id: str)
     ).fetchone()
 
 
+def delete_upload(storage_dir: Path, owner_id: int, file_id: str) -> bool:
+    with closing(sqlite3.connect(storage_dir / "uploads.sqlite3")) as database, database:
+        database.execute("BEGIN IMMEDIATE")
+        if find_owned_upload(database, owner_id, file_id) is None:
+            return False
+        database.execute("INSERT INTO pending_blob_deletions (file_id) VALUES (?)", (file_id,))
+        database.execute("DELETE FROM uploads WHERE file_id = ?", (file_id,))
+    return True
+
+
 def update_upload(
     storage_dir: Path, owner_id: int, file_id: str, filename: str | None, folder_id: int | None
 ) -> dict[str, str | int] | None:

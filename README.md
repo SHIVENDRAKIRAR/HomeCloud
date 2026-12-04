@@ -55,6 +55,12 @@ Open [HomeCloud on your laptop](http://localhost:8001/). Use a small disposable 
 
 Use the **Refresh** button inside HomeCloud to reload the folder list and files while staying signed in.
 
+### Test an interrupted upload
+
+Choose a disposable file larger than 8 MiB and within the 100 MiB limit. After the progress bar advances, interrupt the connection, then reconnect and choose **Retry upload** on the same page. You can also stop and restart Uvicorn while the upload is incomplete. Keep the page open so the browser retains the selected file and transfer ID. Completed downloads should match the original SHA-256.
+
+HomeCloud accepts up to 4 MiB per chunk. The progress bar shows bytes committed by the server. Incomplete transfers are eligible for cleanup after 24 hours without a committed chunk. Cleanup runs at server startup and when a new transfer is created.
+
 To test the API directly, open `/docs` and call **POST /login**. Copy the returned `access_token` into **Authorize** to use the folder and file endpoints. **POST /logout** invalidates that token on the server. Sessions expire after eight hours.
 
 ## Test upload and download

@@ -12,6 +12,7 @@ let sessionToken = "";
 let selectedFolder = null;
 let folders = [];
 let busy = false;
+let pendingUpload = null;
 
 function notice(element, message = "", isError = false) {
   element.textContent = message;
@@ -20,6 +21,8 @@ function notice(element, message = "", isError = false) {
 
 function showLogin(message = "") {
   sessionToken = "";
+  pendingUpload = null;
+  byId("resume-upload").hidden = true;
   selectedFolder = null;
   folders = [];
   folderList.replaceChildren();
@@ -202,27 +205,50 @@ async function loadFolders(folderId) {
   await selectFolder(folder);
 }
 
-function uploadFile(file, folder) {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    // File.name carries the original basename, including its extension.
-    const query = new URLSearchParams({ filename: file.name, folder_id: folder.id });
-    xhr.open("POST", `/uploads?${query}`);
-    xhr.setRequestHeader("Authorization", `Bearer ${sessionToken}`);
-    xhr.setRequestHeader("Content-Type", "application/octet-stream");
-    xhr.responseType = "json";
-    xhr.upload.addEventListener("progress", (event) => {
-      if (event.lengthComputable && event.total > 0) progress.value = Math.round(event.loaded / event.total * 100);
-    });
-    xhr.upload.addEventListener("load", () => notice(workspaceStatus, "Saving file…"));
-    xhr.addEventListener("load", () => {
-      if (xhr.status === 201) resolve(xhr.response);
-      else reject(requestError(xhr.status, xhr.response));
-    });
-    xhr.addEventListener("error", () => reject(new Error("The upload lost its connection.")));
-    xhr.addEventListener("abort", () => reject(new Error("Upload canceled.")));
-    xhr.send(file);
-  });
+async function sendPendingUpload() {
+  const pending = pendingUpload;
+  const { file, folder } = pending;
+  byId("resume-upload").hidden = true;
+  uploadProgress.hidden = false;
+  progress.value = 0;
+  try {
+    if (!pending.transfer) {
+      const response = await request("/transfers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filename: file.name, size: file.size, folder_id: folder.id }),
+      });
+      pending.transfer = await response.json();
+    }
+    const path = `/transfers/${encodeURIComponent(pending.transfer.id)}`;
+    const state = await (await request(path, { cache: "no-store" })).json();
+    let offset = state.offset;
+    while (offset < file.size) {
+      progress.value = Math.floor(100 * offset / file.size);
+      notice(workspaceStatus, `Uploading ${file.name} to ${folderLabel(folder)}.`);
+      const end = Math.min(offset + pending.transfer.chunk_size, file.size);
+      const part = await request(`${path}/chunks?offset=${offset}`, {
+        method: "PUT", body: file.slice(offset, end),
+      });
+      offset = (await part.json()).offset;
+    }
+    progress.value = 100;
+    notice(workspaceStatus, "Finalizing file.");
+    const saved = await (await request(`${path}/complete`, { method: "POST" })).json();
+    pendingUpload = null;
+    await selectFolder(folder);
+    notice(workspaceStatus, `Uploaded ${saved.filename}.`);
+  } catch (error) {
+    if (pendingUpload && (!error.status || error.status === 409 || error.status >= 500)) {
+      byId("resume-upload").textContent = `Retry upload of ${file.name}`;
+      byId("resume-upload").hidden = false;
+    } else {
+      pendingUpload = null;
+    }
+    throw error;
+  } finally {
+    uploadProgress.hidden = true;
+  }
 }
 
 async function downloadFile(file) {
@@ -295,16 +321,9 @@ filePicker.addEventListener("change", () => {
   const [file] = filePicker.files;
   filePicker.value = "";
   if (!file || !selectedFolder) return;
-  void runAction(async () => {
-    progress.value = 0;
-    uploadProgress.hidden = false;
-    notice(workspaceStatus, `Uploading ${file.name}…`);
-    try {
-      const saved = await uploadFile(file, selectedFolder);
-      await selectFolder(selectedFolder);
-      notice(workspaceStatus, `Uploaded ${saved.filename}.`);
-    } finally {
-      uploadProgress.hidden = true;
-    }
-  });
+  if (pendingUpload && !window.confirm("Replace the interrupted upload with this file?")) return;
+  pendingUpload = { file, folder: selectedFolder, transfer: null };
+  void runAction(sendPendingUpload);
 });
+
+byId("resume-upload").addEventListener("click", () => runAction(sendPendingUpload));

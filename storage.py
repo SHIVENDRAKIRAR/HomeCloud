@@ -4,11 +4,12 @@ from pathlib import Path
 from typing import Literal
 
 STORAGE_DIR = Path(__file__).resolve().parent / "data"
+MAX_NAME_LENGTH = 200
 
 
 def validate_filename(filename: str) -> bool:
     return (
-        0 < len(filename) <= 200
+        0 < len(filename) <= MAX_NAME_LENGTH
         and not filename.endswith((".", " "))
         and all(ord(character) >= 32 and character not in '/\\<>:"|?*' for character in filename)
     )
@@ -77,7 +78,11 @@ def available_filename(
         "SELECT 1 FROM uploads WHERE folder_id = ? AND name = ? AND file_id IS NOT ?",
         (folder_id, candidate, current_file_id),
     ).fetchone():
-        candidate = f"{stem} ({number}){suffix}"
+        marker = f" ({number})"
+        # Reserve room for the marker and at least one character of the stem.
+        kept_suffix = suffix[:MAX_NAME_LENGTH - len(marker) - 1].rstrip(". ")
+        kept_stem = stem[:MAX_NAME_LENGTH - len(marker) - len(kept_suffix)]
+        candidate = f"{kept_stem}{marker}{kept_suffix}"
         number += 1
     return candidate
 

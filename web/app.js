@@ -242,7 +242,13 @@ async function sendPendingUpload() {
     notice(workspaceStatus, "Finalizing file.");
     const saved = await (await request(`${path}/complete`, { method: "POST" })).json();
     pendingUpload = null;
-    await selectFolder(folder);
+    try {
+      await selectFolder(folder);
+    } catch (error) {
+      if (error.status === 401) throw error;
+      notice(workspaceStatus, `Uploaded ${saved.filename}. Refresh to reload the file list.`);
+      return;
+    }
     notice(workspaceStatus, `Uploaded ${saved.filename}.`);
   } catch (error) {
     if (pendingUpload && (!error.status || error.status === 409 || error.status >= 500)) {

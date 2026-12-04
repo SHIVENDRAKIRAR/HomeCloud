@@ -11,7 +11,7 @@ from fastapi import HTTPException
 import transfers
 from blobs import active_downloads, cleanup_blob, retry_pending_cleanup
 from database import upgrade_database
-from storage import create_folder, delete_upload, download_target, list_uploads, register_upload
+from storage import MAX_NAME_LENGTH, create_folder, delete_upload, download_target, list_uploads, register_upload, validate_filename
 
 
 class TransferTests(unittest.TestCase):
@@ -27,6 +27,17 @@ class TransferTests(unittest.TestCase):
 
     def start(self, size):
         return transfers.create(self.directory, self.owner, self.folder, "notes.txt", size)["id"]
+
+    def test_numbered_names_fit_the_filename_limit(self):
+        for name in ("a" * 196 + ".pdf", "a." + "x" * 198):
+            names = set()
+            for _ in range(3):
+                key = transfers.create(self.directory, self.owner, self.folder, name, 0)["id"]
+                saved = transfers.complete(self.directory, self.owner, key)["filename"]
+                self.assertLessEqual(len(saved), MAX_NAME_LENGTH)
+                self.assertTrue(validate_filename(saved))
+                names.add(saved)
+            self.assertEqual(len(names), 3)
 
     def test_retry_after_crash_window(self):
         key = self.start(6)

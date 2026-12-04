@@ -24,6 +24,7 @@ from storage import (
     list_uploads,
     register_upload,
     resolve_folder,
+    update_upload,
     validate_filename,
 )
 
@@ -36,6 +37,11 @@ login_slots = BoundedSemaphore(2)
 class LoginCredentials(BaseModel):
     username: str = Field(min_length=1, max_length=32)
     password: SecretStr = Field(min_length=1, max_length=128)
+
+
+class FileUpdate(BaseModel):
+    filename: str | None = None
+    folder_id: int | None = Field(default=None, ge=1, le=2**63 - 1)
 
 
 @dataclass(frozen=True)
@@ -185,3 +191,16 @@ def download(file_id: str, session: CurrentSession) -> FileResponse:
     return FileResponse(
         blob_path, filename=filename, media_type="application/octet-stream", headers={"Cache-Control": "no-store"}
     )
+
+
+@app.patch("/files/{file_id}")
+def change_file(file_id: str, changes: FileUpdate, session: CurrentSession) -> dict[str, str | int]:
+    if changes.filename is None and changes.folder_id is None:
+        raise HTTPException(status_code=400, detail="Provide a filename or destination folder ID.")
+    if changes.filename is not None and not validate_filename(changes.filename):
+        raise HTTPException(status_code=400, detail="Enter a plain filename.")
+
+    updated = update_upload(STORAGE_DIR, session.user_id, file_id, changes.filename, changes.folder_id)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="File or folder not found.")
+    return updated

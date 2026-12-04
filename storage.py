@@ -44,14 +44,17 @@ def resolve_folder(storage_dir: Path, owner_id: int, folder_id: int | None) -> i
     return row[0] if row else None
 
 
-def available_filename(database: sqlite3.Connection, folder_id: int, filename: str) -> str:
+def available_filename(
+    database: sqlite3.Connection, folder_id: int, filename: str, current_file_id: str | None = None
+) -> str:
     suffix = Path(filename).suffix
     stem = filename.removesuffix(suffix)
 
     candidate = filename
     number = 1
     while database.execute(
-        "SELECT 1 FROM uploads WHERE folder_id = ? AND name = ?", (folder_id, candidate)
+        "SELECT 1 FROM uploads WHERE folder_id = ? AND name = ? AND file_id IS NOT ?",
+        (folder_id, candidate, current_file_id),
     ).fetchone():
         candidate = f"{stem} ({number}){suffix}"
         number += 1
@@ -70,13 +73,41 @@ def register_upload(storage_dir: Path, filename: str, file_id: str, folder_id: i
     return candidate
 
 
+def find_owned_upload(database: sqlite3.Connection, owner_id: int, file_id: str) -> tuple[str, int] | None:
+    return database.execute(
+        "SELECT uploads.name, uploads.folder_id FROM uploads JOIN folders ON uploads.folder_id = folders.id "
+        "WHERE uploads.file_id = ? AND folders.owner_id = ?",
+        (file_id, owner_id),
+    ).fetchone()
+
+
+def update_upload(
+    storage_dir: Path, owner_id: int, file_id: str, filename: str | None, folder_id: int | None
+) -> dict[str, str | int] | None:
+    with closing(sqlite3.connect(storage_dir / "uploads.sqlite3")) as database, database:
+        database.execute("PRAGMA foreign_keys = ON")
+        database.execute("BEGIN IMMEDIATE")
+        upload = find_owned_upload(database, owner_id, file_id)
+        if upload is None:
+            return None
+
+        current_name, current_folder = upload
+        destination = folder_id if folder_id is not None else current_folder
+        if destination != current_folder and database.execute(
+            "SELECT 1 FROM folders WHERE id = ? AND owner_id = ?", (destination, owner_id)
+        ).fetchone() is None:
+            return None
+
+        saved_name = available_filename(database, destination, filename or current_name, file_id)
+        database.execute(
+            "UPDATE uploads SET name = ?, folder_id = ? WHERE file_id = ?", (saved_name, destination, file_id)
+        )
+    return {"id": file_id, "filename": saved_name, "folder_id": destination}
+
+
 def find_upload_name(storage_dir: Path, owner_id: int, file_id: str) -> str | None:
     with closing(sqlite3.connect(storage_dir / "uploads.sqlite3")) as database:
-        row = database.execute(
-            "SELECT uploads.name FROM uploads JOIN folders ON uploads.folder_id = folders.id "
-            "WHERE uploads.file_id = ? AND folders.owner_id = ?",
-            (file_id, owner_id),
-        ).fetchone()
+        row = find_owned_upload(database, owner_id, file_id)
     return row[0] if row else None
 
 

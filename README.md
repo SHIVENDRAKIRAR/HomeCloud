@@ -77,6 +77,16 @@ The upload returns `id`, `filename`, and `size`. The list includes the uploaded 
 
 In `/docs`, authorize first, then call **POST /folders** with `name=School`. Use **GET /folders** to find the saved folder ID. Use that value as `folder_id` in **POST /uploads** and **GET /files**. Omitting `folder_id` selects your root folder. Reusing a filename in another folder keeps the same name. Uploading it again in the same folder adds a numbered suffix.
 
+### Rename or move a file
+
+Use **PATCH /files/{file_id}** with the file's existing ID. Send `filename` to rename it, `folder_id` to move it, or both together. Use **GET /folders** to find your root folder's ID if you want to move a file back to the root.
+
+```json
+{ "filename": "notes.txt", "folder_id": 2 }
+```
+
+If the destination already has that name, HomeCloud adds a numbered suffix. The download ID stays the same.
+
 ## Files and troubleshooting
 
 | Path | Purpose |

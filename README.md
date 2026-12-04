@@ -60,6 +60,16 @@ To test on your phone, open `/docs`, expand **POST /uploads**, tap **Try it out*
 
 In `/docs`, call **POST /folders** with `name=School`. Use **GET /folders** or open `http://localhost:8001/folders` to find the saved folder ID. Use that value as `folder_id` in **POST /uploads** and **GET /files**. Omitting `folder_id` selects the root folder. Reusing a filename in another folder keeps the same name. Uploading it again in the same folder adds a numbered suffix.
 
+## Create a local account
+
+Run this on the host in PowerShell from the HomeCloud folder. Enter and confirm the password at the prompts.
+
+```powershell
+.\.venv\Scripts\python.exe -m accounts localuser
+```
+
+The username uses 3 to 32 letters, numbers, underscores, or hyphens. Use a password of 15 to 128 characters. HomeCloud stores a salted scrypt hash. Creating an account prepares it for the login feature. The current HTTP routes do not yet use the account.
+
 ## Files and troubleshooting
 
 | Path | Purpose |

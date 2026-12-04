@@ -12,7 +12,5 @@ __pycache__/
 *.db
 *.db-*
 *.bundle
-/INTERVIEW_NOTES.md
-/PROGRESS.md
 /roundtrip.txt
 /downloaded.txt

@@ -27,7 +27,8 @@ Look for `Uvicorn running on http://127.0.0.1:8001`. HomeCloud applies pending S
 
 | Open on | Address |
 | --- | --- |
-| Laptop | `http://localhost:8001/health` |
+| HomeCloud web interface | `http://localhost:8001/` |
+| Health check | `http://localhost:8001/health` |
 | Laptop, interactive API docs | `http://localhost:8001/docs` |
 
 The health endpoint should display `{"status":"online"}`. Test sign-in on the laptop. Use HTTPS before sending a password or session token from another device.
@@ -41,7 +42,9 @@ Run the account command on the host. Enter and confirm a password of 15 to 128 c
 .\.venv\Scripts\python.exe -m accounts localuser --claim-existing
 ```
 
-Open `/docs`, expand **POST /login**, and enter your username and password in the JSON request body. Copy the returned `access_token`, click **Authorize**, and paste the token. You can then use the folder and file endpoints. **POST /logout** invalidates that token on the server. Sessions expire after eight hours.
+Open `/` and sign in with your local account. Select a folder, choose **Upload file**, and pick a file. The browser sends the file's original name, including the extension. **Download** saves the name shown in the file list. Signing out invalidates the session, and refreshing the page requires signing in again.
+
+To test the API directly, open `/docs` and call **POST /login**. Copy the returned `access_token` into **Authorize** to use the folder and file endpoints. **POST /logout** invalidates that token on the server. Sessions expire after eight hours.
 
 ## Test upload and download
 
@@ -100,12 +103,12 @@ Use **DELETE /files/{file_id}** with an ID you own. The file disappears from you
 | `main.py` | Health, session, folder, and file endpoints |
 | `accounts.py` and `sessions.py` | Local account creation, password verification, and session storage |
 | `storage.py` | Filename validation, duplicate numbering, and SQLite queries |
+| `web/` | Browser sign-in, folders, uploads, and downloads |
 | `database.py` and `migrations/` | Startup migration runner and versioned schema changes |
 | `data/blobs/` | Uploaded bytes under server-generated IDs |
 | `data/uploads.sqlite3` | Maps display names to file IDs |
 
 - **`WinError 10048`** means the selected port is in use. Choose another port, such as `8002`, in both the server command and the URLs.
-- **`404` at `/`** is expected. Use `/health` or `/docs`.
 - **`401` on a file or folder route** means you need to log in and authorize the request with a valid bearer token.
 - **`413` during upload** means the file exceeded the 100 MiB per-upload limit. **`507`** means there was insufficient disk space. HomeCloud stops the upload if it would leave less than 64 MiB free and removes the partial file.
 - The current prototype supports folders directly under each account's root.

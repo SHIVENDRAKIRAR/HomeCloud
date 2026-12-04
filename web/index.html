@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HomeCloud</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script type="module" src="/static/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wordmark"><span class="brand-mark" aria-hidden="true"></span>HomeCloud</div>
+    <div id="account" class="account" hidden>
+      <span id="account-name"></span>
+      <button id="sign-out" class="quiet" type="button">Sign out</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="sign-in" class="sign-in" aria-labelledby="sign-in-title">
+      <h1 id="sign-in-title">Sign in</h1>
+      <p>Use your local HomeCloud account.</p>
+      <form id="login-form">
+        <label for="username">Username</label>
+        <input id="username" name="username" autocomplete="username" maxlength="32" required>
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required>
+        <button class="primary" type="submit">Sign in</button>
+      </form>
+      <p id="login-status" class="notice" role="status"></p>
+    </section>
+
+    <div id="workspace" class="workspace" hidden>
+      <aside class="sidebar" aria-labelledby="folder-heading">
+        <h2 id="folder-heading">Folders</h2>
+        <nav id="folder-list" aria-label="Folders"></nav>
+        <form id="folder-form" class="folder-form">
+          <label for="folder-name">New folder</label>
+          <div class="inline-form">
+            <input id="folder-name" name="folder-name" maxlength="200" required>
+            <button type="submit">Add</button>
+          </div>
+        </form>
+      </aside>
+
+      <section class="files" aria-labelledby="folder-title">
+        <div class="files-header">
+          <h1 id="folder-title" tabindex="-1">My files</h1>
+          <button id="upload-button" class="primary" type="button">Upload file</button>
+          <input id="file-picker" type="file" hidden>
+        </div>
+        <div id="upload-progress" class="upload-progress" hidden>
+          <label for="progress">Upload progress</label>
+          <progress id="progress" max="100" value="0"></progress>
+        </div>
+        <p id="workspace-status" class="notice" role="status"></p>
+        <p id="empty-folder" class="empty-folder" hidden>This folder is empty.</p>
+        <ul id="file-list" class="file-list" aria-label="Files"></ul>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

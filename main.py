@@ -12,6 +12,7 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, SecretStr
 from starlette.concurrency import run_in_threadpool
 
@@ -33,6 +34,7 @@ from storage import (
 )
 
 MAX_UPLOAD_BYTES = 100 * 1024 * 1024
+WEB_DIR = Path(__file__).resolve().parent / "web"
 FolderId = Annotated[int | None, Query(ge=1, le=2**63 - 1)]
 bearer = HTTPBearer(auto_error=False)
 login_slots = BoundedSemaphore(2)
@@ -76,6 +78,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=WEB_DIR), name="web")
 
 
 @app.exception_handler(RequestValidationError)
@@ -83,6 +86,17 @@ async def hide_invalid_credentials(request: Request, error: RequestValidationErr
     if request.scope.get("endpoint") is login:
         return JSONResponse({"detail": "Invalid login input."}, status_code=422)
     return await request_validation_exception_handler(request, error)
+
+
+@app.get("/", include_in_schema=False)
+def home() -> FileResponse:
+    return FileResponse(
+        WEB_DIR / "index.html",
+        headers={
+            "Content-Security-Policy": "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'",
+            "Cache-Control": "no-cache",
+        },
+    )
 
 
 @app.get("/health")

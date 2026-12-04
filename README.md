@@ -44,6 +44,17 @@ Run the account command on the host. Enter and confirm a password of 15 to 128 c
 
 Open `/` and sign in with your local account. Select a folder, choose **Upload file**, and pick a file. The browser sends the file's original name, including the extension. **Download** saves the name shown in the file list. Signing out invalidates the session, and refreshing the page requires signing in again.
 
+### Quick browser test
+
+Open [HomeCloud on your laptop](http://localhost:8001/). Use a small disposable file for this walkthrough.
+
+1. In **My files**, upload the same PDF twice. Look for both the original name and the numbered copy.
+2. Under **New folder**, enter a fresh name and choose **Add**. HomeCloud opens the empty folder. Select **My files** to return to the uploads.
+3. On the numbered copy, choose **Rename**, enter `sample.pdf`, and save. Choose **Move**, select your new folder, and choose **Move file**. The destination opens automatically.
+4. Choose **Download** and open the PDF. Choose **Delete** on that test copy and confirm. With the folder empty, choose **Delete empty folder** and confirm. HomeCloud returns to **My files**, where the original upload is still listed.
+
+Use the **Refresh** button inside HomeCloud to reload the folder list and files while staying signed in.
+
 To test the API directly, open `/docs` and call **POST /login**. Copy the returned `access_token` into **Authorize** to use the folder and file endpoints. **POST /logout** invalidates that token on the server. Sessions expire after eight hours.
 
 ## Test upload and download
@@ -105,7 +116,7 @@ Use **DELETE /files/{file_id}** with an ID you own. The file disappears from you
 | `main.py` | Health, session, folder, and file endpoints |
 | `accounts.py` and `sessions.py` | Local account creation, password verification, and session storage |
 | `storage.py` | Filename validation, duplicate numbering, and SQLite queries |
-| `web/` | Browser sign-in, folders, uploads, and downloads |
+| `web/` | Browser sign-in, folder navigation, upload progress, downloads, rename, move and deletion |
 | `database.py` and `migrations/` | Startup migration runner and versioned schema changes |
 | `data/blobs/` | Uploaded bytes under server-generated IDs |
 | `data/uploads.sqlite3` | Maps display names to file IDs |

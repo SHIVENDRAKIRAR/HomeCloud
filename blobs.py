@@ -70,15 +70,20 @@ def retry_pending_cleanup(storage_dir: Path) -> None:
 
 
 class DownloadResponse(FileResponse):
-    def __init__(self, storage_dir: Path, file_id: str, filename: str) -> None:
+    def __init__(self, storage_dir: Path, file_id: str, filename: str, *, video_type: str | None = None) -> None:
         self.storage_dir = storage_dir
         self.file_id = file_id
         self.blob_path = (storage_dir / "blobs").resolve() / file_id
         super().__init__(
             self.blob_path,
             filename=filename,
-            media_type="application/octet-stream",
-            headers={"Cache-Control": "no-store"},
+            media_type=video_type or "application/octet-stream",
+            content_disposition_type="inline" if video_type else "attachment",
+            headers={
+                "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
+                "Cross-Origin-Resource-Policy": "same-origin",
+            },
         )
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:

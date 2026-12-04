@@ -115,6 +115,12 @@ If the destination already has that name, HomeCloud adds a numbered suffix. The 
 
 Upload the same file twice under one account. Both entries appear in the browser and download independently. HomeCloud hashes the uploaded bytes with SHA-256 and stores one disk copy per account and hash. A duplicate still transfers its bytes to the server, which computes the hash and discards the extra staged copy. Entries created before this migration keep their original storage. Deleting the last entry releases the shared copy after any active downloads finish.
 
+### Play and seek through a video
+
+Upload an MP4 or WebM that your browser can decode. Choose **Play** and drag the timeline to a later point. The browser can request the required byte ranges from HomeCloud. Use **Download** to save the complete file.
+
+Playback uses the same signed-in account. Open the player on localhost or over HTTPS. If the server restarts, close and reopen the player to renew playback access. HomeCloud serves the original video format, so codec support depends on your browser.
+
 ### Delete a file
 
 Use **DELETE /files/{file_id}** with an ID you own. The file disappears from your list immediately and new download requests return `404`. A download already underway can finish. HomeCloud then removes the stored bytes. If disk cleanup fails, HomeCloud retries it on the next startup.
@@ -126,7 +132,7 @@ Use **DELETE /files/{file_id}** with an ID you own. The file disappears from you
 | `main.py` | Health, session, folder, and file endpoints |
 | `accounts.py` and `sessions.py` | Local account creation, password verification, and session storage |
 | `storage.py` | Filename validation, duplicate numbering, and SQLite queries |
-| `web/` | Browser sign-in, folder navigation, upload progress, downloads, rename, move and deletion |
+| `web/` | Browser sign-in, folder navigation, upload progress, video playback and file management |
 | `database.py` and `migrations/` | Startup migration runner and versioned schema changes |
 | `data/blobs/` | Uploaded bytes under server-generated IDs |
 | `data/uploads.sqlite3` | Maps display names to file IDs |

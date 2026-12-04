@@ -20,7 +20,15 @@ from starlette.concurrency import run_in_threadpool
 
 from blobs import DownloadResponse, check_upload_space, cleanup_blob, retry_pending_cleanup, write_upload_chunk
 from database import upgrade_database
-from sessions import SESSION_LIFETIME_SECONDS, close_session, open_session, session_owner, token_digest
+from sessions import (
+    SESSION_LIFETIME_SECONDS,
+    close_session,
+    open_session,
+    playback_owner,
+    playback_ticket,
+    session_owner,
+    token_digest,
+)
 from storage import (
     STORAGE_DIR,
     create_folder,
@@ -41,6 +49,9 @@ WEB_DIR = Path(__file__).resolve().parent / "web"
 FolderId = Annotated[int | None, Query(ge=1, le=2**63 - 1)]
 bearer = HTTPBearer(auto_error=False)
 login_slots = BoundedSemaphore(2)
+VIDEO_TYPES = {"mp4": "video/mp4", "webm": "video/webm"}
+PLAYBACK_COOKIE = "homecloud_playback"
+MediaFileId = Annotated[str, PathParam(pattern=r"^[A-Za-z0-9_-]{1,128}$")]
 
 
 class LoginCredentials(BaseModel):
@@ -234,6 +245,51 @@ def download(file_id: str, session: CurrentSession) -> FileResponse:
 
     filename, blob_id = target
     return DownloadResponse(STORAGE_DIR, blob_id, filename)
+
+
+def video_target(owner_id: int, file_id: str) -> tuple[str, str, str]:
+    target = download_target(STORAGE_DIR, owner_id, file_id)
+    if target is None or not validate_filename(target[1]):
+        raise HTTPException(404, "File not found.")
+    filename, blob_id = target
+    _, dot, extension = filename.rpartition(".")
+    video_type = VIDEO_TYPES.get(extension.lower()) if dot else None
+    if video_type is None:
+        raise HTTPException(415, "Playback is available for MP4 and WebM files.")
+    return filename, blob_id, video_type
+
+
+@app.post("/files/{file_id}/playback", status_code=204)
+def authorize_playback(file_id: MediaFileId, request: Request, session: CurrentSession) -> Response:
+    video_target(session.user_id, file_id)
+    is_local_http = (
+        request.url.scheme == "http"
+        and request.url.hostname in {"localhost", "127.0.0.1", "::1"}
+        and request.client is not None
+        and request.client.host in {"127.0.0.1", "::1"}
+    )
+    response = Response(status_code=204, headers={"Cache-Control": "no-store"})
+    response.set_cookie(
+        PLAYBACK_COOKIE,
+        playback_ticket(file_id, session.token_hash),
+        max_age=SESSION_LIFETIME_SECONDS,
+        path=f"/files/{file_id}/playback",
+        httponly=True,
+        secure=not is_local_http,
+        samesite="strict",
+    )
+    return response
+
+
+@app.head("/files/{file_id}/playback", response_class=FileResponse, include_in_schema=False)
+@app.get("/files/{file_id}/playback", response_class=FileResponse)
+def stream_video(file_id: MediaFileId, request: Request) -> FileResponse:
+    ticket = request.cookies.get(PLAYBACK_COOKIE, "")
+    owner_id = playback_owner(STORAGE_DIR / "uploads.sqlite3", file_id, ticket)
+    if owner_id is None:
+        raise HTTPException(401, "Reopen the player to continue.")
+    filename, blob_id, video_type = video_target(owner_id, file_id)
+    return DownloadResponse(STORAGE_DIR, blob_id, filename, video_type=video_type)
 
 
 @app.patch("/files/{file_id}")

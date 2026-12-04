@@ -81,5 +81,13 @@
       </section>
     </div>
   </main>
+  <dialog id="player" aria-labelledby="player-title">
+    <div class="player-header">
+      <h2 id="player-title"></h2>
+      <form method="dialog"><button type="submit">Close</button></form>
+    </div>
+    <video id="player-video" controls playsinline preload="metadata"></video>
+    <p id="player-status" class="notice" role="status"></p>
+  </dialog>
 </body>
 </html>

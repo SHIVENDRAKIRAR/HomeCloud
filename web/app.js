@@ -7,6 +7,8 @@ const fileList = byId("file-list");
 const filePicker = byId("file-picker");
 const uploadProgress = byId("upload-progress");
 const progress = byId("progress");
+const player = byId("player");
+const playerVideo = byId("player-video");
 
 let sessionToken = "";
 let selectedFolder = null;
@@ -20,6 +22,7 @@ function notice(element, message = "", isError = false) {
 }
 
 function showLogin(message = "") {
+  player.close();
   sessionToken = "";
   pendingUpload = null;
   byId("resume-upload").hidden = true;
@@ -138,6 +141,9 @@ function renderFiles(files) {
     filename.textContent = file.filename;
     const controls = document.createElement("div");
     controls.className = "actions";
+    if (/\.(mp4|webm)$/i.test(file.filename)) {
+      controls.append(fileAction("Play", file, () => runAction(() => openPlayer(file))));
+    }
     const download = fileAction("Download", file, () => runAction(() => downloadFile(file)));
     const rename = fileAction("Rename", file, () => {
       const form = byId("rename-template").content.firstElementChild.cloneNode(true);
@@ -262,6 +268,26 @@ async function downloadFile(file) {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(objectUrl), 30_000);
 }
+
+async function openPlayer(file) {
+  const path = `/files/${encodeURIComponent(file.id)}/playback`;
+  await request(path, { method: "POST" });
+  byId("player-title").textContent = file.filename;
+  notice(byId("player-status"));
+  player.showModal();
+  playerVideo.src = path;
+}
+
+player.addEventListener("close", () => {
+  playerVideo.removeAttribute("src");
+  playerVideo.load();
+});
+
+playerVideo.addEventListener("error", () => {
+  if (player.open) {
+    notice(byId("player-status"), "Playback failed. Reopen the player or download the file.", true);
+  }
+});
 
 loginForm.addEventListener("submit", (event) => {
   event.preventDefault();

@@ -1,17 +1,33 @@
 import sqlite3
 from contextlib import closing
 from hashlib import sha256
+from hmac import compare_digest, digest
 from pathlib import Path
-from secrets import token_urlsafe
+from secrets import token_bytes, token_urlsafe
 from time import time
 
 from accounts import DUMMY_PASSWORD_HASH, verify_password
 
 SESSION_LIFETIME_SECONDS = 8 * 60 * 60
+playback_key = token_bytes(32)
 
 
 def token_digest(token: str) -> str:
     return sha256(token.encode("utf-8")).hexdigest()
+
+
+def playback_ticket(file_id: str, session_hash: str) -> str:
+    signature = digest(playback_key, f"{file_id}:{session_hash}".encode(), "sha256").hex()
+    return f"{session_hash}.{signature}"
+
+
+def playback_owner(database_path: Path, file_id: str, ticket: str) -> int | None:
+    if len(ticket) != 129:
+        return None
+    session_hash, _, _ = ticket.partition(".")
+    if not compare_digest(ticket.encode(), playback_ticket(file_id, session_hash).encode()):
+        return None
+    return session_owner(database_path, session_hash)
 
 
 def open_session(database_path: Path, username: str, password: str) -> str | None:

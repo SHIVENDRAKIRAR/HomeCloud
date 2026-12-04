@@ -112,6 +112,12 @@ label { display: block; font-size: .88rem; font-weight: 650; }
 .upload-progress { margin-top: 18px; }
 progress { width: 100%; height: 10px; margin-top: 7px; accent-color: var(--accent); }
 
+#player { width: min(880px, calc(100% - 24px)); padding: 16px; border: 1px solid var(--border); border-radius: 14px; color: inherit; background: var(--surface); }
+#player::backdrop { background: #17212bcc; }
+.player-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+.player-header h2 { font-size: 1rem; overflow-wrap: anywhere; }
+#player-video { display: block; width: 100%; max-height: 72vh; background: #10161c; }
+
 @media (max-width: 680px) {
   .topbar { padding-inline: 16px; }
   .workspace { grid-template-columns: 1fr; width: calc(100% - 24px); gap: 12px; margin: 12px auto; }

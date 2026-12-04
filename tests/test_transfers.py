@@ -1,0 +1,73 @@
+import hashlib
+import sqlite3
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from pathlib import Path
+
+from fastapi import HTTPException
+
+import transfers
+from database import upgrade_database
+from storage import create_folder, list_uploads
+
+
+class TransferTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.directory = Path(tmp.name)
+        self.db = self.directory / "uploads.sqlite3"
+        upgrade_database(self.db)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            self.owner = db.execute("INSERT INTO users(username,password_hash) VALUES('alice','unused')").lastrowid
+        self.folder = create_folder(self.directory, self.owner, "/")
+
+    def start(self, size):
+        return transfers.create(self.directory, self.owner, self.folder, "notes.txt", size)["id"]
+
+    def test_retry_after_crash_window(self):
+        key = self.start(6)
+        args = (self.directory, self.owner, key)
+        transfers.append(*args, 0, b"abc")
+        path = self.directory / "blobs" / key
+        with path.open("ab") as staged:
+            staged.write(b"uncommitted tail")
+        self.assertEqual(transfers.status(*args)["offset"], 3)
+        with self.assertRaises(HTTPException) as duplicate:
+            transfers.append(*args, 0, b"abc")
+        self.assertEqual(duplicate.exception.status_code, 409)
+        self.assertEqual(list_uploads(self.directory, self.folder), [])
+        transfers.append(*args, 3, b"def")
+        receipt = transfers.complete(*args)
+        self.assertEqual(transfers.complete(*args), receipt)
+        self.assertEqual(path.read_bytes(), b"abcdef")
+        self.assertEqual(receipt["sha256"], hashlib.sha256(b"abcdef").hexdigest())
+
+    def test_concurrent_retries_and_isolation(self):
+        key = self.start(1)
+        args = (self.directory, self.owner, key)
+        def append_once(_):
+            try:
+                transfers.append(*args, 0, b"a")
+                return 200
+            except HTTPException as error:
+                return error.status_code
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sorted(pool.map(append_once, range(2))), [200, 409])
+        with self.assertRaises(HTTPException) as denied:
+            transfers.complete(self.directory, self.owner + 1, key)
+        self.assertEqual(denied.exception.status_code, 404)
+
+    def test_cleanup_preserves_completed_files(self):
+        first, second, partial = self.start(0), self.start(0), self.start(4)
+        transfers.append(self.directory, self.owner, partial, 0, b"x")
+        for key, name in [(first, "notes.txt"), (second, "notes (1).txt")]:
+            self.assertEqual(transfers.complete(self.directory, self.owner, key)["filename"], name)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("UPDATE transfers SET touched=0")
+        transfers.cleanup_expired(self.directory)
+        self.assertFalse((self.directory / "blobs" / partial).exists())
+        self.assertTrue((self.directory / "blobs" / first).is_file())
+        self.assertEqual(len(list_uploads(self.directory, self.folder)), 2)

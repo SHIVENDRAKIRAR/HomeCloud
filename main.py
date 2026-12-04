@@ -33,7 +33,8 @@ from storage import (
     validate_filename,
 )
 
-MAX_UPLOAD_BYTES = 100 * 1024 * 1024
+import transfers
+from transfers import MAX_UPLOAD_BYTES
 WEB_DIR = Path(__file__).resolve().parent / "web"
 FolderId = Annotated[int | None, Query(ge=1, le=2**63 - 1)]
 bearer = HTTPBearer(auto_error=False)
@@ -74,6 +75,7 @@ CurrentSession = Annotated[ActiveSession, Depends(require_session)]
 async def lifespan(_app: FastAPI):
     await run_in_threadpool(upgrade_database, STORAGE_DIR / "uploads.sqlite3")
     await run_in_threadpool(retry_pending_cleanup, STORAGE_DIR)
+    await run_in_threadpool(transfers.cleanup_expired, STORAGE_DIR)
     yield
 
 
@@ -246,3 +248,37 @@ def remove_file(file_id: str, session: CurrentSession) -> Response:
         raise HTTPException(status_code=404, detail="File not found.")
     cleanup_blob(STORAGE_DIR, file_id)
     return Response(status_code=204)
+
+class TransferStart(BaseModel):
+    filename: str
+    size: int = Field(ge=0, le=MAX_UPLOAD_BYTES)
+    folder_id: int | None = Field(default=None, ge=1, le=2**63 - 1)
+
+
+@app.post("/transfers", status_code=201)
+def start_transfer(body: TransferStart, session: CurrentSession):
+    if not validate_filename(body.filename):
+        raise HTTPException(400, "Enter a plain filename.")
+    folder = resolve_folder(STORAGE_DIR, session.user_id, body.folder_id)
+    return transfers.create(STORAGE_DIR, session.user_id, folder, body.filename, body.size)
+
+
+@app.get("/transfers/{transfer_id}")
+def transfer_status(transfer_id: str, session: CurrentSession):
+    return transfers.status(STORAGE_DIR, session.user_id, transfer_id)
+
+
+@app.put("/transfers/{transfer_id}/chunks")
+async def append_transfer(transfer_id: str, offset: Annotated[int, Query(ge=0)], request: Request, session: CurrentSession):
+    await run_in_threadpool(transfers.status, STORAGE_DIR, session.user_id, transfer_id)
+    chunk = bytearray()
+    async for part in request.stream():
+        if len(chunk) + len(part) > transfers.CHUNK_BYTES:
+            raise HTTPException(413, "Chunk exceeds 4 MiB.")
+        chunk.extend(part)
+    return await run_in_threadpool(transfers.append, STORAGE_DIR, session.user_id, transfer_id, offset, chunk)
+
+
+@app.post("/transfers/{transfer_id}/complete")
+def complete_transfer(transfer_id: str, session: CurrentSession):
+    return transfers.complete(STORAGE_DIR, session.user_id, transfer_id)

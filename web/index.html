@@ -45,8 +45,14 @@
 
       <section class="files" aria-labelledby="folder-title">
         <div class="files-header">
-          <h1 id="folder-title" tabindex="-1">My files</h1>
-          <button id="upload-button" class="primary" type="button">Upload file</button>
+          <div>
+            <h1 id="folder-title" tabindex="-1">My files</h1>
+            <p id="file-count" class="file-count"></p>
+          </div>
+          <div class="actions">
+            <button id="refresh" type="button">Refresh</button>
+            <button id="upload-button" class="primary" type="button">Upload file</button>
+          </div>
           <input id="file-picker" type="file" hidden>
         </div>
         <div id="upload-progress" class="upload-progress" hidden>
@@ -56,10 +62,18 @@
         <p id="workspace-status" class="notice" role="status"></p>
         <p id="empty-folder" class="empty-folder" hidden>This folder is empty.</p>
         <ul id="file-list" class="file-list" aria-label="Files"></ul>
+        <button id="delete-folder" class="danger" type="button" hidden>Delete empty folder</button>
         <template id="rename-template">
           <form class="rename-form">
             <label>New filename <input name="filename" required></label>
             <button type="submit">Save</button>
+            <button type="button">Cancel</button>
+          </form>
+        </template>
+        <template id="move-template">
+          <form class="rename-form">
+            <label>Destination folder <select name="destination" required></select></label>
+            <button type="submit">Move file</button>
             <button type="button">Cancel</button>
           </form>
         </template>

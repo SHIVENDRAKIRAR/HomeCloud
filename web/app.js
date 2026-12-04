@@ -78,6 +78,8 @@ async function selectFolder(folder) {
   const files = await result.json();
   selectedFolder = folder;
   byId("folder-title").textContent = folderLabel(folder);
+  byId("file-count").textContent = `${files.length} ${files.length === 1 ? "file" : "files"}`;
+  byId("delete-folder").hidden = folder.name === "/" || files.length > 0;
   byId("empty-folder").hidden = files.length > 0;
   renderFolders();
   renderFiles(files);
@@ -96,50 +98,97 @@ function renderFolders() {
   folderList.replaceChildren(...buttons);
 }
 
+function fileAction(label, file, handler) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = label;
+  button.disabled = busy;
+  button.setAttribute("aria-label", `${label} ${file.filename}`);
+  button.addEventListener("click", handler);
+  return button;
+}
+
+function openEditor(row, form, trigger) {
+  const controls = row.querySelector(".actions");
+  controls.hidden = true;
+  row.append(form);
+  form.querySelector('button[type="button"]').addEventListener("click", () => {
+    form.remove();
+    controls.hidden = false;
+    trigger.focus();
+  });
+}
+
+async function editFile(file, changes) {
+  const response = await request(`/files/${encodeURIComponent(file.id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(changes),
+  });
+  return response.json();
+}
+
 function renderFiles(files) {
   const rows = files.map((file) => {
     const row = document.createElement("li");
     const filename = document.createElement("span");
     filename.textContent = file.filename;
-    const download = document.createElement("button");
-    download.type = "button";
-    download.textContent = "Download";
-    download.disabled = busy;
-    download.setAttribute("aria-label", `Download ${file.filename}`);
-    download.addEventListener("click", () => runAction(() => downloadFile(file)));
-    const rename = document.createElement("button");
-    rename.type = "button";
-    rename.textContent = "Rename";
-    rename.disabled = busy;
-    rename.setAttribute("aria-label", `Rename ${file.filename}`);
-    rename.addEventListener("click", () => {
+    const controls = document.createElement("div");
+    controls.className = "actions";
+    const download = fileAction("Download", file, () => runAction(() => downloadFile(file)));
+    const rename = fileAction("Rename", file, () => {
       const form = byId("rename-template").content.firstElementChild.cloneNode(true);
       const input = form.elements.filename;
       input.value = file.filename;
-      row.replaceChildren(form);
+      openEditor(row, form, rename);
       input.focus();
       const dot = file.filename.lastIndexOf(".");
       input.setSelectionRange(0, dot > 0 ? dot : file.filename.length);
-      form.querySelector('button[type="button"]').addEventListener("click", () => {
-        row.replaceChildren(filename, rename, download);
-        rename.focus();
-      });
       form.addEventListener("submit", (event) => {
         event.preventDefault();
         void runAction(async () => {
-          const response = await request(`/files/${encodeURIComponent(file.id)}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ filename: input.value }),
-          });
-          const saved = await response.json();
+          const saved = await editFile(file, { filename: input.value });
           await selectFolder(selectedFolder);
           notice(workspaceStatus, `Saved as ${saved.filename}.`);
           byId("folder-title").focus();
         });
       });
     });
-    row.append(filename, rename, download);
+    const move = fileAction("Move", file, () => {
+      const destinations = folders.filter((folder) => folder.id !== selectedFolder.id);
+      if (!destinations.length) {
+        notice(workspaceStatus, "Add a folder first, then choose Move.");
+        byId("folder-name").focus();
+        return;
+      }
+      const form = byId("move-template").content.firstElementChild.cloneNode(true);
+      const select = form.elements.destination;
+      for (const folder of destinations) select.add(new Option(folderLabel(folder), folder.id));
+      openEditor(row, form, move);
+      select.focus();
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        void runAction(async () => {
+          const destination = destinations[select.selectedIndex];
+          const saved = await editFile(file, { folder_id: destination.id });
+          await selectFolder(destination);
+          notice(workspaceStatus, `Moved to ${folderLabel(destination)} as ${saved.filename}.`);
+          byId("folder-title").focus();
+        });
+      });
+    });
+    const remove = fileAction("Delete", file, () => {
+      if (!window.confirm(`Permanently delete “${file.filename}”?`)) return;
+      void runAction(async () => {
+        await request(`/files/${encodeURIComponent(file.id)}`, { method: "DELETE" });
+        await selectFolder(selectedFolder);
+        notice(workspaceStatus, `Deleted ${file.filename}.`);
+        byId("folder-title").focus();
+      });
+    });
+    remove.className = "danger";
+    controls.append(download, rename, move, remove);
+    row.append(filename, controls);
     return row;
   });
   fileList.replaceChildren(...rows);
@@ -231,6 +280,17 @@ byId("folder-form").addEventListener("submit", (event) => {
 });
 
 byId("upload-button").addEventListener("click", () => filePicker.click());
+byId("refresh").addEventListener("click", () => runAction(() => loadFolders(selectedFolder?.id)));
+byId("delete-folder").addEventListener("click", () => {
+  const folder = selectedFolder;
+  if (!folder || folder.name === "/" || !window.confirm(`Delete the empty folder “${folder.name}”?`)) return;
+  void runAction(async () => {
+    await request(`/folders/${encodeURIComponent(folder.id)}`, { method: "DELETE" });
+    await loadFolders();
+    notice(workspaceStatus, `Deleted the folder ${folder.name}.`);
+    byId("folder-title").focus();
+  });
+});
 filePicker.addEventListener("change", () => {
   const [file] = filePicker.files;
   filePicker.value = "";

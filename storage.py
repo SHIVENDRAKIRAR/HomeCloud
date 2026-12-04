@@ -1,6 +1,7 @@
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from typing import Literal
 
 STORAGE_DIR = Path(__file__).resolve().parent / "data"
 
@@ -29,6 +30,26 @@ def list_folders(storage_dir: Path, owner_id: int) -> list[dict[str, int | str]]
             "SELECT id, name FROM folders WHERE owner_id = ? ORDER BY id", (owner_id,)
         ).fetchall()
     return [{"id": folder_id, "name": name} for folder_id, name in rows]
+
+
+def delete_empty_folder(
+    storage_dir: Path, owner_id: int, folder_id: int
+) -> Literal["deleted", "missing", "root", "not_empty"]:
+    with closing(sqlite3.connect(storage_dir / "uploads.sqlite3")) as database, database:
+        database.execute("PRAGMA foreign_keys = ON")
+        database.execute("BEGIN IMMEDIATE")
+        folder = database.execute(
+            "SELECT name FROM folders WHERE id = ? AND owner_id = ?", (folder_id, owner_id)
+        ).fetchone()
+        if folder is None:
+            return "missing"
+        if folder[0] == "/":
+            return "root"
+        if database.execute("SELECT 1 FROM uploads WHERE folder_id = ? LIMIT 1", (folder_id,)).fetchone():
+            return "not_empty"
+
+        database.execute("DELETE FROM folders WHERE id = ?", (folder_id,))
+    return "deleted"
 
 
 def resolve_folder(storage_dir: Path, owner_id: int, folder_id: int | None) -> int | None:
@@ -61,10 +82,15 @@ def available_filename(
     return candidate
 
 
-def register_upload(storage_dir: Path, filename: str, file_id: str, folder_id: int) -> str:
+def register_upload(storage_dir: Path, owner_id: int, filename: str, file_id: str, folder_id: int) -> str | None:
     with closing(sqlite3.connect(storage_dir / "uploads.sqlite3")) as database, database:
         database.execute("PRAGMA foreign_keys = ON")
         database.execute("BEGIN IMMEDIATE")
+        if database.execute(
+            "SELECT 1 FROM folders WHERE id = ? AND owner_id = ?", (folder_id, owner_id)
+        ).fetchone() is None:
+            return None
+
         candidate = available_filename(database, folder_id, filename)
         database.execute(
             "INSERT INTO uploads (name, file_id, folder_id) VALUES (?, ?, ?)",

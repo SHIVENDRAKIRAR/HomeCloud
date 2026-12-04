@@ -7,7 +7,7 @@ from tempfile import NamedTemporaryFile
 from threading import BoundedSemaphore
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Path as PathParam, Query, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -21,6 +21,7 @@ from sessions import SESSION_LIFETIME_SECONDS, close_session, open_session, sess
 from storage import (
     STORAGE_DIR,
     create_folder,
+    delete_empty_folder,
     delete_upload,
     find_upload_name,
     list_folders,
@@ -128,6 +129,18 @@ def add_folder(name: str, session: CurrentSession) -> dict[str, int | str]:
     return {"id": folder_id, "name": name}
 
 
+@app.delete("/folders/{folder_id}", status_code=204)
+def remove_folder(folder_id: Annotated[int, PathParam(ge=1, le=2**63 - 1)], session: CurrentSession) -> Response:
+    result = delete_empty_folder(STORAGE_DIR, session.user_id, folder_id)
+    if result == "missing":
+        raise HTTPException(status_code=404, detail="Folder not found.")
+    if result == "root":
+        raise HTTPException(status_code=409, detail="The root folder cannot be deleted.")
+    if result == "not_empty":
+        raise HTTPException(status_code=409, detail="The folder must be empty.")
+    return Response(status_code=204)
+
+
 @app.post(
     "/uploads",
     status_code=201,
@@ -163,7 +176,11 @@ async def upload(
                 if chunk:
                     await run_in_threadpool(write_upload_chunk, blob_dir, output, chunk)
 
-        saved_name = await run_in_threadpool(register_upload, STORAGE_DIR, filename, blob_path.name, target_folder)
+        saved_name = await run_in_threadpool(
+            register_upload, STORAGE_DIR, session.user_id, filename, blob_path.name, target_folder
+        )
+        if saved_name is None:
+            raise HTTPException(status_code=404, detail="Folder not found.")
         saved = True
         return {"id": blob_path.name, "filename": saved_name, "size": size}
     except OSError as error:

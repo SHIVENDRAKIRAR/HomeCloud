@@ -97,7 +97,10 @@ label { display: block; font-size: .88rem; font-weight: 650; }
 .notice[data-error="true"] { color: #a12935; }
 .file-list { padding: 0; margin: 18px 0 0; list-style: none; }
 .file-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 0; border-top: 1px solid var(--border); }
-.file-list span { overflow-wrap: anywhere; }
+.file-list span { flex: 1; overflow-wrap: anywhere; }
+.rename-form { width: 100%; display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.rename-form label { flex: 1 1 12rem; }
+.rename-form input { margin-top: 4px; }
 .file-list button { flex: 0 0 auto; font-size: .88rem; }
 .empty-folder { margin-top: 24px; padding: 24px 12px; text-align: center; border: 1px dashed #bac9d4; border-radius: 8px; color: var(--muted); }
 .upload-progress { margin-top: 18px; }

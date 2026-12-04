@@ -84,6 +84,8 @@ Use **DELETE /folders/{folder_id}** to remove an empty folder you own. Move or d
 
 ### Rename or move a file
 
+In the web interface, choose **Rename** beside a file, edit its name, and choose **Save**. The editor selects the part before the last extension. To fix a PDF uploaded under an extensionless name, enter the full name, such as `notes.pdf`. A name change keeps the same file ID and contents.
+
 Use **PATCH /files/{file_id}** with the file's existing ID. Send `filename` to rename it, `folder_id` to move it, or both together. Use **GET /folders** to find your root folder's ID if you want to move a file back to the root.
 
 ```json

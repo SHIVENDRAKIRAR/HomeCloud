@@ -107,7 +107,39 @@ function renderFiles(files) {
     download.disabled = busy;
     download.setAttribute("aria-label", `Download ${file.filename}`);
     download.addEventListener("click", () => runAction(() => downloadFile(file)));
-    row.append(filename, download);
+    const rename = document.createElement("button");
+    rename.type = "button";
+    rename.textContent = "Rename";
+    rename.disabled = busy;
+    rename.setAttribute("aria-label", `Rename ${file.filename}`);
+    rename.addEventListener("click", () => {
+      const form = byId("rename-template").content.firstElementChild.cloneNode(true);
+      const input = form.elements.filename;
+      input.value = file.filename;
+      row.replaceChildren(form);
+      input.focus();
+      const dot = file.filename.lastIndexOf(".");
+      input.setSelectionRange(0, dot > 0 ? dot : file.filename.length);
+      form.querySelector('button[type="button"]').addEventListener("click", () => {
+        row.replaceChildren(filename, rename, download);
+        rename.focus();
+      });
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        void runAction(async () => {
+          const response = await request(`/files/${encodeURIComponent(file.id)}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ filename: input.value }),
+          });
+          const saved = await response.json();
+          await selectFolder(selectedFolder);
+          notice(workspaceStatus, `Saved as ${saved.filename}.`);
+          byId("folder-title").focus();
+        });
+      });
+    });
+    row.append(filename, rename, download);
     return row;
   });
   fileList.replaceChildren(...rows);

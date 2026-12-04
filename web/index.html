@@ -56,6 +56,13 @@
         <p id="workspace-status" class="notice" role="status"></p>
         <p id="empty-folder" class="empty-folder" hidden>This folder is empty.</p>
         <ul id="file-list" class="file-list" aria-label="Files"></ul>
+        <template id="rename-template">
+          <form class="rename-form">
+            <label>New filename <input name="filename" required></label>
+            <button type="submit">Save</button>
+            <button type="button">Cancel</button>
+          </form>
+        </template>
       </section>
     </div>
   </main>

@@ -41,13 +41,16 @@ def cleanup_blob(storage_dir: Path, file_id: str) -> None:
     path = (storage_dir / "blobs").resolve() / file_id
     try:
         with closing(sqlite3.connect(storage_dir / "uploads.sqlite3")) as database, database:
+            database.execute("BEGIN IMMEDIATE")
             pending = database.execute(
                 "SELECT 1 FROM pending_blob_deletions WHERE file_id = ?", (file_id,)
             ).fetchone()
             if pending is None:
                 return
-            database.execute("BEGIN IMMEDIATE")
-            still_in_use = database.execute("SELECT 1 FROM uploads WHERE file_id = ?", (file_id,)).fetchone()
+            still_in_use = database.execute(
+                "SELECT 1 FROM uploads WHERE blob_id = ? OR (file_id = ? AND blob_id IS NULL)",
+                (file_id, file_id),
+            ).fetchone()
             with download_lock:
                 if active_downloads[path]:
                     return

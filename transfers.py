@@ -10,8 +10,8 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 
-from blobs import check_upload_space, write_upload_chunk
-from storage import available_filename
+from blobs import check_upload_space, cleanup_blob, write_upload_chunk
+from storage import publish_upload
 
 CHUNK_BYTES = 4 * 1024 * 1024
 MAX_UPLOAD_BYTES = 100 * 1024 * 1024
@@ -121,7 +121,7 @@ def complete(directory, owner, transfer_id):
                 while block := stream.read(1024 * 1024):
                     hasher.update(block)
                 digest = hasher.hexdigest()
-            name = available_filename(db, row["folder_id"], row["filename"])
-            db.execute("INSERT INTO uploads(file_id,name,folder_id) VALUES(?,?,?)", (transfer_id, name, row["folder_id"]))
+            name = publish_upload(db, owner, row["filename"], transfer_id, row["folder_id"], digest)
             db.execute("UPDATE transfers SET saved_name=?,sha256=?,touched=? WHERE id=?", (name, digest, int(time()), transfer_id))
+    cleanup_blob(directory, transfer_id)
     return {"id": transfer_id, "filename": name, "size": row["size"], "sha256": digest}

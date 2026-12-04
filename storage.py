@@ -82,7 +82,28 @@ def available_filename(
     return candidate
 
 
-def register_upload(storage_dir: Path, owner_id: int, filename: str, file_id: str, folder_id: int) -> str | None:
+def publish_upload(
+    database: sqlite3.Connection, owner_id: int, filename: str, file_id: str, folder_id: int, digest: str
+) -> str:
+    database.execute(
+        "INSERT INTO content_blobs(id, owner_id, sha256) VALUES (?, ?, ?) "
+        "ON CONFLICT(owner_id, sha256) DO NOTHING",
+        (file_id, owner_id, digest),
+    )
+    blob_id = database.execute(
+        "SELECT id FROM content_blobs WHERE owner_id=? AND sha256=?", (owner_id, digest)
+    ).fetchone()[0]
+    candidate = available_filename(database, folder_id, filename)
+    database.execute(
+        "INSERT INTO uploads (name, file_id, folder_id, blob_id) VALUES (?, ?, ?, ?)",
+        (candidate, file_id, folder_id, blob_id),
+    )
+    if blob_id != file_id:
+        database.execute("INSERT INTO pending_blob_deletions (file_id) VALUES (?)", (file_id,))
+    return candidate
+
+
+def register_upload(storage_dir: Path, owner_id: int, filename: str, file_id: str, folder_id: int, digest: str) -> str | None:
     with closing(sqlite3.connect(storage_dir / "uploads.sqlite3")) as database, database:
         database.execute("PRAGMA foreign_keys = ON")
         database.execute("BEGIN IMMEDIATE")
@@ -91,12 +112,7 @@ def register_upload(storage_dir: Path, owner_id: int, filename: str, file_id: st
         ).fetchone() is None:
             return None
 
-        candidate = available_filename(database, folder_id, filename)
-        database.execute(
-            "INSERT INTO uploads (name, file_id, folder_id) VALUES (?, ?, ?)",
-            (candidate, file_id, folder_id),
-        )
-    return candidate
+        return publish_upload(database, owner_id, filename, file_id, folder_id, digest)
 
 
 def find_owned_upload(database: sqlite3.Connection, owner_id: int, file_id: str) -> tuple[str, int] | None:
@@ -107,14 +123,19 @@ def find_owned_upload(database: sqlite3.Connection, owner_id: int, file_id: str)
     ).fetchone()
 
 
-def delete_upload(storage_dir: Path, owner_id: int, file_id: str) -> bool:
+def delete_upload(storage_dir: Path, owner_id: int, file_id: str) -> str | None:
     with closing(sqlite3.connect(storage_dir / "uploads.sqlite3")) as database, database:
+        database.execute("PRAGMA foreign_keys = ON")
         database.execute("BEGIN IMMEDIATE")
-        if find_owned_upload(database, owner_id, file_id) is None:
-            return False
-        database.execute("INSERT INTO pending_blob_deletions (file_id) VALUES (?)", (file_id,))
+        target = owned_blob(database, owner_id, file_id)
+        if target is None:
+            return None
+        _, blob_id = target
         database.execute("DELETE FROM uploads WHERE file_id = ?", (file_id,))
-    return True
+        if not database.execute("SELECT 1 FROM uploads WHERE blob_id = ? LIMIT 1", (blob_id,)).fetchone():
+            database.execute("DELETE FROM content_blobs WHERE id = ?", (blob_id,))
+            database.execute("INSERT INTO pending_blob_deletions (file_id) VALUES (?)", (blob_id,))
+    return blob_id
 
 
 def update_upload(
@@ -141,10 +162,18 @@ def update_upload(
     return {"id": file_id, "filename": saved_name, "folder_id": destination}
 
 
-def find_upload_name(storage_dir: Path, owner_id: int, file_id: str) -> str | None:
+def owned_blob(database: sqlite3.Connection, owner_id: int, file_id: str) -> tuple[str, str] | None:
+    return database.execute(
+        "SELECT uploads.name, COALESCE(uploads.blob_id, uploads.file_id) "
+        "FROM uploads JOIN folders ON uploads.folder_id = folders.id "
+        "WHERE uploads.file_id = ? AND folders.owner_id = ?",
+        (file_id, owner_id),
+    ).fetchone()
+
+
+def download_target(storage_dir: Path, owner_id: int, file_id: str) -> tuple[str, str] | None:
     with closing(sqlite3.connect(storage_dir / "uploads.sqlite3")) as database:
-        row = find_owned_upload(database, owner_id, file_id)
-    return row[0] if row else None
+        return owned_blob(database, owner_id, file_id)
 
 
 def list_uploads(storage_dir: Path, folder_id: int) -> list[dict[str, str]]:

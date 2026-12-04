@@ -1,3 +1,5 @@
+import hashlib
+import os
 import sqlite3
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -24,7 +26,7 @@ from storage import (
     create_folder,
     delete_empty_folder,
     delete_upload,
-    find_upload_name,
+    download_target,
     list_folders,
     list_uploads,
     register_upload,
@@ -180,6 +182,7 @@ async def upload(
     blob_path = None
     saved = False
     size = 0
+    hasher = hashlib.sha256()
     try:
         await run_in_threadpool(blob_dir.mkdir, parents=True, exist_ok=True)
         await run_in_threadpool(check_upload_space, blob_dir)
@@ -190,14 +193,17 @@ async def upload(
                 if size > MAX_UPLOAD_BYTES:
                     raise HTTPException(status_code=413, detail="Upload exceeds 100 MiB.")
                 if chunk:
+                    hasher.update(chunk)
                     await run_in_threadpool(write_upload_chunk, blob_dir, output, chunk)
+            await run_in_threadpool(os.fsync, output.fileno())
 
         saved_name = await run_in_threadpool(
-            register_upload, STORAGE_DIR, session.user_id, filename, blob_path.name, target_folder
+            register_upload, STORAGE_DIR, session.user_id, filename, blob_path.name, target_folder, hasher.hexdigest()
         )
         if saved_name is None:
             raise HTTPException(status_code=404, detail="Folder not found.")
         saved = True
+        await run_in_threadpool(cleanup_blob, STORAGE_DIR, blob_path.name)
         return {"id": blob_path.name, "filename": saved_name, "size": size}
     except OSError as error:
         if error.errno == ENOSPC:
@@ -222,11 +228,12 @@ def files(session: CurrentSession, folder_id: FolderId = None) -> list[dict[str,
 
 @app.get("/files/{file_id}", response_class=FileResponse)
 def download(file_id: str, session: CurrentSession) -> FileResponse:
-    filename = find_upload_name(STORAGE_DIR, session.user_id, file_id)
-    if filename is None or not validate_filename(file_id):
+    target = download_target(STORAGE_DIR, session.user_id, file_id)
+    if target is None or not validate_filename(target[1]):
         raise HTTPException(status_code=404, detail="File not found.")
 
-    return DownloadResponse(STORAGE_DIR, file_id, filename)
+    filename, blob_id = target
+    return DownloadResponse(STORAGE_DIR, blob_id, filename)
 
 
 @app.patch("/files/{file_id}")
@@ -244,9 +251,10 @@ def change_file(file_id: str, changes: FileUpdate, session: CurrentSession) -> d
 
 @app.delete("/files/{file_id}", status_code=204)
 def remove_file(file_id: str, session: CurrentSession) -> Response:
-    if not delete_upload(STORAGE_DIR, session.user_id, file_id):
+    blob_id = delete_upload(STORAGE_DIR, session.user_id, file_id)
+    if blob_id is None:
         raise HTTPException(status_code=404, detail="File not found.")
-    cleanup_blob(STORAGE_DIR, file_id)
+    cleanup_blob(STORAGE_DIR, blob_id)
     return Response(status_code=204)
 
 class TransferStart(BaseModel):

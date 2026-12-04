@@ -1,9 +1,9 @@
 import sqlite3
-from collections.abc import Iterator
-from contextlib import closing, contextmanager
+from contextlib import closing
 from pathlib import Path
 
 STORAGE_DIR = Path(__file__).resolve().parent / "data"
+ROOT_FOLDER_ID = 1
 
 
 def validate_filename(filename: str) -> bool:
@@ -14,52 +14,59 @@ def validate_filename(filename: str) -> bool:
     )
 
 
-def register_upload(storage_dir: Path, filename: str, file_id: str) -> str:
+def create_folder(storage_dir: Path, name: str) -> int | None:
+    with closing(sqlite3.connect(storage_dir / "uploads.sqlite3")) as database, database:
+        cursor = database.execute(
+            "INSERT INTO folders (name) VALUES (?) ON CONFLICT(name) DO NOTHING", (name,)
+        )
+        return cursor.lastrowid if cursor.rowcount else None
+
+
+def list_folders(storage_dir: Path) -> list[dict[str, int | str]]:
+    with closing(sqlite3.connect(storage_dir / "uploads.sqlite3")) as database:
+        rows = database.execute("SELECT id, name FROM folders ORDER BY id").fetchall()
+    return [{"id": folder_id, "name": name} for folder_id, name in rows]
+
+
+def folder_exists(storage_dir: Path, folder_id: int) -> bool:
+    with closing(sqlite3.connect(storage_dir / "uploads.sqlite3")) as database:
+        row = database.execute("SELECT 1 FROM folders WHERE id = ?", (folder_id,)).fetchone()
+    return row is not None
+
+
+def register_upload(storage_dir: Path, filename: str, file_id: str, folder_id: int) -> str:
     """Reserve the first available display name for the completed upload."""
     suffix = Path(filename).suffix
     stem = filename.removesuffix(suffix)
 
     with closing(sqlite3.connect(storage_dir / "uploads.sqlite3")) as database, database:
+        database.execute("PRAGMA foreign_keys = ON")
         database.execute("BEGIN IMMEDIATE")
-        database.execute(
-            "CREATE TABLE IF NOT EXISTS uploads (name TEXT PRIMARY KEY, file_id TEXT UNIQUE NOT NULL)"
-        )
 
         candidate = filename
         number = 1
-        while database.execute("SELECT 1 FROM uploads WHERE name = ?", (candidate,)).fetchone():
+        while database.execute(
+            "SELECT 1 FROM uploads WHERE folder_id = ? AND name = ?", (folder_id, candidate)
+        ).fetchone():
             candidate = f"{stem} ({number}){suffix}"
             number += 1
 
-        database.execute("INSERT INTO uploads (name, file_id) VALUES (?, ?)", (candidate, file_id))
+        database.execute(
+            "INSERT INTO uploads (name, file_id, folder_id) VALUES (?, ?, ?)",
+            (candidate, file_id, folder_id),
+        )
     return candidate
 
 
-@contextmanager
-def open_upload_index(storage_dir: Path) -> Iterator[sqlite3.Connection | None]:
-    database_path = storage_dir / "uploads.sqlite3"
-    if not database_path.is_file():
-        yield None
-        return
-
-    with closing(sqlite3.connect(f"{database_path.as_uri()}?mode=ro", uri=True)) as database:
-        table = database.execute(
-            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'uploads'"
-        ).fetchone()
-        yield database if table else None
-
-
 def find_upload_name(storage_dir: Path, file_id: str) -> str | None:
-    with open_upload_index(storage_dir) as database:
-        if database is None:
-            return None
+    with closing(sqlite3.connect(storage_dir / "uploads.sqlite3")) as database:
         row = database.execute("SELECT name FROM uploads WHERE file_id = ?", (file_id,)).fetchone()
     return row[0] if row else None
 
 
-def list_uploads(storage_dir: Path) -> list[dict[str, str]]:
-    with open_upload_index(storage_dir) as database:
-        if database is None:
-            return []
-        rows = database.execute("SELECT file_id, name FROM uploads ORDER BY name").fetchall()
+def list_uploads(storage_dir: Path, folder_id: int) -> list[dict[str, str]]:
+    with closing(sqlite3.connect(storage_dir / "uploads.sqlite3")) as database:
+        rows = database.execute(
+            "SELECT file_id, name FROM uploads WHERE folder_id = ? ORDER BY name", (folder_id,)
+        ).fetchall()
     return [{"id": file_id, "filename": name} for file_id, name in rows]

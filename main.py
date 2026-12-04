@@ -1,28 +1,61 @@
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from errno import ENOSPC
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from threading import BoundedSemaphore
 from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, Field, SecretStr
 from starlette.concurrency import run_in_threadpool
 
 from database import upgrade_database
+from sessions import SESSION_LIFETIME_SECONDS, close_session, open_session, session_owner, token_digest
 from storage import (
-    ROOT_FOLDER_ID,
     STORAGE_DIR,
     create_folder,
     find_upload_name,
-    folder_exists,
     list_folders,
     list_uploads,
     register_upload,
+    resolve_folder,
     validate_filename,
 )
 
 MAX_UPLOAD_BYTES = 100 * 1024 * 1024
-FolderId = Annotated[int, Query(ge=1, le=2**63 - 1)]
+FolderId = Annotated[int | None, Query(ge=1, le=2**63 - 1)]
+bearer = HTTPBearer(auto_error=False)
+login_slots = BoundedSemaphore(2)
+
+
+class LoginCredentials(BaseModel):
+    username: str = Field(min_length=1, max_length=32)
+    password: SecretStr = Field(min_length=1, max_length=128)
+
+
+@dataclass(frozen=True)
+class ActiveSession:
+    user_id: int
+    token_hash: str
+
+
+def require_session(
+    authorization: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+) -> ActiveSession:
+    if authorization is not None and len(authorization.credentials) == 43:
+        token_hash = token_digest(authorization.credentials)
+        user_id = session_owner(STORAGE_DIR / "uploads.sqlite3", token_hash)
+        if user_id is not None:
+            return ActiveSession(user_id, token_hash)
+    raise HTTPException(status_code=401, detail="Sign in to continue.", headers={"WWW-Authenticate": "Bearer"})
+
+
+CurrentSession = Annotated[ActiveSession, Depends(require_session)]
 
 
 @asynccontextmanager
@@ -34,21 +67,52 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(lifespan=lifespan)
 
 
+@app.exception_handler(RequestValidationError)
+async def hide_invalid_credentials(request: Request, error: RequestValidationError) -> JSONResponse:
+    if request.scope.get("endpoint") is login:
+        return JSONResponse({"detail": "Invalid login input."}, status_code=422)
+    return await request_validation_exception_handler(request, error)
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "online"}
 
 
+@app.post("/login")
+def login(credentials: LoginCredentials) -> JSONResponse:
+    if not login_slots.acquire(blocking=False):
+        raise HTTPException(status_code=429, detail="Too many login requests. Try again shortly.")
+    try:
+        token = open_session(
+            STORAGE_DIR / "uploads.sqlite3", credentials.username, credentials.password.get_secret_value()
+        )
+    finally:
+        login_slots.release()
+    if token is None:
+        raise HTTPException(status_code=401, detail="Invalid username or password.")
+    return JSONResponse(
+        {"access_token": token, "token_type": "bearer", "expires_in": SESSION_LIFETIME_SECONDS},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.post("/logout", status_code=204)
+def logout(session: CurrentSession) -> Response:
+    close_session(STORAGE_DIR / "uploads.sqlite3", session.token_hash)
+    return Response(status_code=204)
+
+
 @app.get("/folders")
-def folders() -> list[dict[str, int | str]]:
-    return list_folders(STORAGE_DIR)
+def folders(session: CurrentSession) -> list[dict[str, int | str]]:
+    return list_folders(STORAGE_DIR, session.user_id)
 
 
 @app.post("/folders", status_code=201)
-def add_folder(name: str) -> dict[str, int | str]:
+def add_folder(name: str, session: CurrentSession) -> dict[str, int | str]:
     if not validate_filename(name):
         raise HTTPException(status_code=400, detail="Enter a plain folder name.")
-    folder_id = create_folder(STORAGE_DIR, name)
+    folder_id = create_folder(STORAGE_DIR, session.user_id, name)
     if folder_id is None:
         raise HTTPException(status_code=409, detail="A folder with that name already exists.")
     return {"id": folder_id, "name": name}
@@ -64,10 +128,13 @@ def add_folder(name: str) -> dict[str, int | str]:
         },
     },
 )
-async def upload(request: Request, filename: str, folder_id: FolderId = ROOT_FOLDER_ID) -> dict[str, str | int]:
+async def upload(
+    request: Request, filename: str, session: CurrentSession, folder_id: FolderId = None
+) -> dict[str, str | int]:
     if not validate_filename(filename):
         raise HTTPException(status_code=400, detail="Enter a plain filename.")
-    if not await run_in_threadpool(folder_exists, STORAGE_DIR, folder_id):
+    target_folder = await run_in_threadpool(resolve_folder, STORAGE_DIR, session.user_id, folder_id)
+    if target_folder is None:
         raise HTTPException(status_code=404, detail="Folder not found.")
 
     blob_dir = STORAGE_DIR / "blobs"
@@ -84,7 +151,7 @@ async def upload(request: Request, filename: str, folder_id: FolderId = ROOT_FOL
                     raise HTTPException(status_code=413, detail="Upload exceeds 100 MiB.")
                 await run_in_threadpool(output.write, chunk)
 
-        saved_name = await run_in_threadpool(register_upload, STORAGE_DIR, filename, blob_path.name, folder_id)
+        saved_name = await run_in_threadpool(register_upload, STORAGE_DIR, filename, blob_path.name, target_folder)
         saved = True
         return {"id": blob_path.name, "filename": saved_name, "size": size}
     except OSError as error:
@@ -97,15 +164,16 @@ async def upload(request: Request, filename: str, folder_id: FolderId = ROOT_FOL
 
 
 @app.get("/files")
-def files(folder_id: FolderId = ROOT_FOLDER_ID) -> list[dict[str, str]]:
-    if not folder_exists(STORAGE_DIR, folder_id):
+def files(session: CurrentSession, folder_id: FolderId = None) -> list[dict[str, str]]:
+    target_folder = resolve_folder(STORAGE_DIR, session.user_id, folder_id)
+    if target_folder is None:
         raise HTTPException(status_code=404, detail="Folder not found.")
-    return list_uploads(STORAGE_DIR, folder_id)
+    return list_uploads(STORAGE_DIR, target_folder)
 
 
 @app.get("/files/{file_id}", response_class=FileResponse)
-def download(file_id: str) -> FileResponse:
-    filename = find_upload_name(STORAGE_DIR, file_id)
+def download(file_id: str, session: CurrentSession) -> FileResponse:
+    filename = find_upload_name(STORAGE_DIR, session.user_id, file_id)
     if filename is None:
         raise HTTPException(status_code=404, detail="File not found.")
 
@@ -114,4 +182,6 @@ def download(file_id: str) -> FileResponse:
     if blob_path.parent != blob_dir or not blob_path.is_file():
         raise HTTPException(status_code=404, detail="File not found.")
 
-    return FileResponse(blob_path, filename=filename, media_type="application/octet-stream")
+    return FileResponse(
+        blob_path, filename=filename, media_type="application/octet-stream", headers={"Cache-Control": "no-store"}
+    )

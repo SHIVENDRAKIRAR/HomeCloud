@@ -1,3 +1,4 @@
+import sqlite3
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from errno import ENOSPC
@@ -14,7 +15,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, SecretStr
 from starlette.concurrency import run_in_threadpool
 
-from blobs import DownloadResponse, cleanup_blob, retry_pending_cleanup
+from blobs import DownloadResponse, check_upload_space, cleanup_blob, retry_pending_cleanup, write_upload_chunk
 from database import upgrade_database
 from sessions import SESSION_LIFETIME_SECONDS, close_session, open_session, session_owner, token_digest
 from storage import (
@@ -152,20 +153,26 @@ async def upload(
     size = 0
     try:
         await run_in_threadpool(blob_dir.mkdir, parents=True, exist_ok=True)
+        await run_in_threadpool(check_upload_space, blob_dir)
         with NamedTemporaryFile(dir=blob_dir, prefix="file-", delete=False) as output:
             blob_path = Path(output.name)
             async for chunk in request.stream():
                 size += len(chunk)
                 if size > MAX_UPLOAD_BYTES:
                     raise HTTPException(status_code=413, detail="Upload exceeds 100 MiB.")
-                await run_in_threadpool(output.write, chunk)
+                if chunk:
+                    await run_in_threadpool(write_upload_chunk, blob_dir, output, chunk)
 
         saved_name = await run_in_threadpool(register_upload, STORAGE_DIR, filename, blob_path.name, target_folder)
         saved = True
         return {"id": blob_path.name, "filename": saved_name, "size": size}
     except OSError as error:
         if error.errno == ENOSPC:
-            raise HTTPException(status_code=507, detail="The server disk is full.") from error
+            raise HTTPException(status_code=507, detail="The server has insufficient free storage.") from error
+        raise
+    except sqlite3.OperationalError as error:
+        if getattr(error, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL:
+            raise HTTPException(status_code=507, detail="The server has insufficient free storage.") from error
         raise
     finally:
         if blob_path is not None and not saved:

@@ -2,8 +2,11 @@ import logging
 import sqlite3
 from collections import Counter
 from contextlib import closing
+from errno import ENOSPC
 from pathlib import Path
+from shutil import disk_usage
 from threading import Lock
+from typing import BinaryIO
 
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import FileResponse, JSONResponse
@@ -12,8 +15,22 @@ from starlette.types import Receive, Scope, Send
 from storage import validate_filename
 
 logger = logging.getLogger(__name__)
+MIN_FREE_DISK_BYTES = 64 * 1024 * 1024
+upload_write_lock = Lock()
 download_lock = Lock()
 active_downloads: Counter[Path] = Counter()
+
+
+def check_upload_space(directory: Path, incoming_bytes: int = 0) -> None:
+    if disk_usage(directory).free - incoming_bytes < MIN_FREE_DISK_BYTES:
+        raise OSError(ENOSPC, "Upload would cross the free-space limit.")
+
+
+def write_upload_chunk(directory: Path, output: BinaryIO, chunk: bytes) -> None:
+    with upload_write_lock:
+        check_upload_space(directory, len(chunk))
+        output.write(chunk)
+        output.flush()
 
 
 def cleanup_blob(storage_dir: Path, file_id: str) -> None:

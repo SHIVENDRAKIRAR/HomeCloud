@@ -105,4 +105,5 @@ Use **DELETE /files/{file_id}** with an ID you own. The file disappears from you
 - **`WinError 10048`** means the selected port is in use. Choose another port, such as `8002`, in both the server command and the URLs.
 - **`404` at `/`** is expected. Use `/health` or `/docs`.
 - **`401` on a file or folder route** means you need to log in and authorize the request with a valid bearer token.
-- The current prototype supports folders directly under each account's root and has a 100 MiB upload limit.
+- **`413` during upload** means the file exceeded the 100 MiB per-upload limit. **`507`** means there was insufficient disk space. HomeCloud stops the upload if it would leave less than 64 MiB free and removes the partial file.
+- The current prototype supports folders directly under each account's root.

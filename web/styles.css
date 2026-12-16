@@ -5,8 +5,8 @@
   --surface: #fff;
   --border: #dbe3ea;
   --muted: #536273;
-  --accent: #175a8c;
-  --accent-hover: #10466f;
+  --accent: #096958;
+  --accent-hover: #075346;
 }
 
 * { box-sizing: border-box; }
@@ -27,13 +27,6 @@ h1, h2, p { margin: 0; }
 
 .wordmark, .account { display: flex; align-items: center; gap: 12px; }
 .wordmark { font-weight: 700; letter-spacing: -.02em; font-size: 1.18rem; }
-.brand-mark {
-  width: 20px;
-  height: 20px;
-  border-radius: 6px;
-  background: #87d5ed;
-  box-shadow: inset 0 -6px 0 #519db8;
-}
 .account { min-width: 0; font-size: .88rem; }
 .account span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -83,14 +76,14 @@ label { display: block; font-size: .88rem; font-weight: 650; }
 }
 .sidebar, .files { padding: 22px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
 .sidebar h2 { font-size: 1rem; margin-bottom: 12px; }
-#folder-list { display: grid; gap: 5px; max-height: 48vh; overflow: auto; padding: 3px; margin: -3px; }
-#folder-list button { text-align: left; width: 100%; border-color: transparent; overflow: hidden; text-overflow: ellipsis; }
-#folder-list button[aria-current="true"] { background: #e6f1f8; color: #194e75; font-weight: 700; }
+#folder-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; max-height: 48vh; overflow: auto; padding: 3px; margin: -3px; }
+#folder-list button { text-align: left; width: 100%; border-color: transparent; white-space: normal; overflow-wrap: anywhere; }
+#folder-list button[aria-current="true"] { background: #def4ed; color: var(--accent); font-weight: 700; }
 .folder-form { border-top: 1px solid var(--border); padding-top: 15px; margin-top: 18px; }
 .inline-form { display: flex; gap: 6px; margin-top: 7px; }
 
 .files { min-height: 280px; }
-.files-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; background: #eff6fa; border-bottom: 1px solid var(--border); padding: 22px; margin: -22px -22px 16px; border-radius: 14px 14px 0 0; }
+.files-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; background: #f8fbfb; border-bottom: 1px solid var(--border); padding: 22px; margin: -22px -22px 16px; border-radius: 14px 14px 0 0; }
 .files-header > div { min-width: 0; }
 .file-count { color: var(--muted); margin-top: 4px; font-size: .9rem; }
 .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
@@ -100,16 +93,21 @@ label { display: block; font-size: .88rem; font-weight: 650; }
 .files h1 { overflow-wrap: anywhere; }
 .notice { margin: 13px 0 0; font-size: .875rem; color: var(--muted); overflow-wrap: anywhere; }
 .notice:empty { display: none; }
-.notice[data-error="true"] { color: #a12935; }
+.notice[data-error="true"] { color: #942c38; background: #fff2f2; padding: 12px; border-radius: 8px; }
 .file-list { padding: 0; margin: 18px 0 0; list-style: none; }
-.file-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--border); }
-.file-list span { flex: 1 1 11rem; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
-.rename-form { width: 100%; display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
-.rename-form label { flex: 1 1 12rem; }
+.file-list li { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--border); }
+.file-list li:last-child { border: 0; }
+.file-list small { background: #e8f3f0; color: #146353; text-align: center; font-size: .7rem; font-weight: 750; padding: 10px 0; border-radius: 7px; }
+.file-list span { text-align: left; overflow-wrap: anywhere; font-weight: 600; }
+.rename-form { grid-column: 1 / -1; width: 100%; display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.rename-form label { min-width: 0; flex: 1 1 12rem; }
 .rename-form input, .rename-form select { margin-top: 4px; }
-.file-list button { flex: 0 0 auto; font-size: .88rem; }
+.file-list button { padding-inline: 9px; border-color: transparent; font-size: .88rem; }
+.file-list .actions button:first-child { color: var(--accent); background: #eef8f5; font-weight: 650; }
+.empty-folder strong { display: block; color: #17212b; margin-bottom: 6px; }
 .empty-folder { margin-top: 24px; padding: 24px 12px; text-align: center; border: 1px dashed #bac9d4; border-radius: 8px; color: var(--muted); }
-.upload-progress { margin-top: 18px; }
+.upload-progress { margin-top: 18px; overflow-wrap: anywhere; }
+#resume-upload { margin-top: 10px; white-space: normal; overflow-wrap: anywhere; color: var(--accent); }
 progress { width: 100%; height: 10px; margin-top: 7px; accent-color: var(--accent); }
 
 #player { width: min(880px, calc(100% - 24px)); padding: 16px; border: 1px solid var(--border); border-radius: 14px; color: inherit; background: var(--surface); }
@@ -118,12 +116,22 @@ progress { width: 100%; height: 10px; margin-top: 7px; accent-color: var(--accen
 .player-header h2 { font-size: 1rem; overflow-wrap: anywhere; }
 #player-video { display: block; width: 100%; max-height: 72vh; background: #10161c; }
 
-@media (max-width: 680px) {
-  .topbar { padding-inline: 16px; }
-  .workspace { grid-template-columns: 1fr; width: calc(100% - 24px); gap: 12px; margin: 12px auto; }
-  .sidebar, .files { padding: 16px; }
+@media (max-width: 1040px) {
+  .file-list li { grid-template-columns: 48px minmax(0, 1fr); }
+  .file-list .actions { grid-column: 1 / -1; }
+}
+
+@media (max-width: 740px) {
+  .topbar { padding-inline: 14px; gap: 8px; }
+  .wordmark, .account { gap: 6px; }
+  .wordmark { font-size: 1rem; }
+  .workspace { grid-template-columns: minmax(0, 1fr); width: calc(100% - 24px); gap: 12px; margin: 12px auto; }
+  .sidebar, .files { min-width: 0; padding: 16px; }
   .files-header { padding: 16px; margin: -16px -16px 12px; }
-  .file-list .actions { width: 100%; }
-  .file-list button { padding-inline: 10px; min-height: 44px; }
-  #folder-list { max-height: 150px; }
+  button, .file-list button { padding-inline: 10px; min-height: 44px; }
+  input, select { font-size: 1rem; }
+  .file-list .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); }
+  .file-list .actions button { border-color: var(--border); }
+  #folder-list { max-height: 140px; }
+  .folder-form { margin-top: 12px; padding-top: 12px; }
 }

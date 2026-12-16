@@ -9,7 +9,13 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="wordmark"><span class="brand-mark" aria-hidden="true"></span>HomeCloud</div>
+    <div class="wordmark">
+      <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#91e4d3" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+        <path d="M7 19a5 5 0 0 1-1-9.9A7 7 0 0 1 19.5 11 4.1 4.1 0 0 1 18 19Z"/>
+        <path d="m9 13 3-3 3 3m-3-3v6"/>
+      </svg>
+      HomeCloud
+    </div>
     <div id="account" class="account" hidden>
       <span id="account-name"></span>
       <button id="sign-out" class="quiet" type="button">Sign out</button>
@@ -37,7 +43,7 @@
         <form id="folder-form" class="folder-form">
           <label for="folder-name">New folder</label>
           <div class="inline-form">
-            <input id="folder-name" name="folder-name" maxlength="200" required>
+            <input id="folder-name" name="folder-name" placeholder="Folder name" maxlength="200" required>
             <button type="submit">Add</button>
           </div>
         </form>
@@ -56,17 +62,20 @@
           <input id="file-picker" type="file" hidden>
         </div>
         <div id="upload-progress" class="upload-progress" hidden>
-          <label for="progress">Upload progress</label>
+          <label for="progress" id="progress-label">Upload progress</label>
           <progress id="progress" max="100" value="0"></progress>
         </div>
         <p id="workspace-status" class="notice" role="status"></p>
         <button id="resume-upload" type="button" hidden>Retry upload</button>
-        <p id="empty-folder" class="empty-folder" hidden>This folder is empty.</p>
+        <p id="empty-folder" class="empty-folder" hidden>
+          <strong>This folder is empty</strong>
+          Choose Upload file to add a file up to 100 MiB.
+        </p>
         <ul id="file-list" class="file-list" aria-label="Files"></ul>
         <button id="delete-folder" class="danger" type="button" hidden>Delete empty folder</button>
         <template id="rename-template">
           <form class="rename-form">
-            <label>New filename <input name="filename" required></label>
+            <label>New filename <input name="filename" maxlength="200" required></label>
             <button type="submit">Save</button>
             <button type="button">Cancel</button>
           </form>

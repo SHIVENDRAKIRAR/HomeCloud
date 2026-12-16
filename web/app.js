@@ -41,14 +41,20 @@ function showLogin(message = "") {
 }
 
 function requestError(status, result) {
-  const detail = typeof result?.detail === "string" ? result.detail : `Request failed (${status}).`;
-  return Object.assign(new Error(detail), { status });
+  const detail = result?.detail?.message ?? result?.detail;
+  const message = typeof detail === "string" ? detail : `Request failed (${status}). Check your input and try again.`;
+  return Object.assign(new Error(message), { status });
 }
 
 async function request(path, options = {}) {
   const headers = new Headers(options.headers);
   if (sessionToken) headers.set("Authorization", `Bearer ${sessionToken}`);
-  const response = await fetch(path, { ...options, headers });
+  let response;
+  try {
+    response = await fetch(path, { ...options, headers });
+  } catch {
+    throw new Error("Cannot reach HomeCloud. Check your connection and make sure the server is running.");
+  }
   if (!response.ok) {
     const result = await response.json().catch(() => null);
     throw requestError(response.status, result);
@@ -96,6 +102,7 @@ function renderFolders() {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = folderLabel(folder);
+    button.title = button.textContent;
     button.disabled = busy;
     if (selectedFolder?.id === folder.id) button.setAttribute("aria-current", "true");
     button.addEventListener("click", () => runAction(() => selectFolder(folder)));
@@ -138,7 +145,12 @@ function renderFiles(files) {
   const rows = files.map((file) => {
     const row = document.createElement("li");
     const filename = document.createElement("span");
+    filename.dir = "auto";
     filename.textContent = file.filename;
+    const extension = file.filename.match(/\.([a-z0-9]{1,5})$/i);
+    const badge = document.createElement("small");
+    badge.textContent = extension ? extension[1].toUpperCase() : "FILE";
+    badge.setAttribute("aria-hidden", "true");
     const controls = document.createElement("div");
     controls.className = "actions";
     if (/\.(mp4|webm)$/i.test(file.filename)) {
@@ -187,7 +199,7 @@ function renderFiles(files) {
       });
     });
     const remove = fileAction("Delete", file, () => {
-      if (!window.confirm(`Permanently delete “${file.filename}”?`)) return;
+      if (!window.confirm(`Permanently delete "${file.filename}"?`)) return;
       void runAction(async () => {
         await request(`/files/${encodeURIComponent(file.id)}`, { method: "DELETE" });
         await selectFolder(selectedFolder);
@@ -197,7 +209,7 @@ function renderFiles(files) {
     });
     remove.className = "danger";
     controls.append(download, rename, move, remove);
-    row.append(filename, controls);
+    row.append(badge, filename, controls);
     return row;
   });
   fileList.replaceChildren(...rows);
@@ -217,6 +229,8 @@ async function sendPendingUpload() {
   byId("resume-upload").hidden = true;
   uploadProgress.hidden = false;
   progress.value = 0;
+  const label = byId("progress-label");
+  label.textContent = `Preparing ${file.name}.`;
   try {
     if (!pending.transfer) {
       const response = await request("/transfers", {
@@ -231,7 +245,7 @@ async function sendPendingUpload() {
     let offset = state.offset;
     while (offset < file.size) {
       progress.value = Math.floor(100 * offset / file.size);
-      notice(workspaceStatus, `Uploading ${file.name} to ${folderLabel(folder)}.`);
+      label.textContent = `${file.name}  ${folderLabel(folder)} � ${progress.value}%`;
       const end = Math.min(offset + pending.transfer.chunk_size, file.size);
       const part = await request(`${path}/chunks?offset=${offset}`, {
         method: "PUT", body: file.slice(offset, end),
@@ -239,7 +253,7 @@ async function sendPendingUpload() {
       offset = (await part.json()).offset;
     }
     progress.value = 100;
-    notice(workspaceStatus, "Finalizing file.");
+    label.textContent = `Saving ${file.name}.`;
     const saved = await (await request(`${path}/complete`, { method: "POST" })).json();
     pendingUpload = null;
     try {
@@ -252,8 +266,9 @@ async function sendPendingUpload() {
     notice(workspaceStatus, `Uploaded ${saved.filename}.`);
   } catch (error) {
     if (pendingUpload && (!error.status || error.status === 409 || error.status >= 500)) {
-      byId("resume-upload").textContent = `Retry upload of ${file.name}`;
+      byId("resume-upload").textContent = `Retry upload � ${file.name}  ${folderLabel(folder)}`;
       byId("resume-upload").hidden = false;
+      throw new Error(`${error.message} Keep this page open and retry to resume.`, { cause: error });
     } else {
       pendingUpload = null;
     }
@@ -341,7 +356,7 @@ byId("upload-button").addEventListener("click", () => filePicker.click());
 byId("refresh").addEventListener("click", () => runAction(() => loadFolders(selectedFolder?.id)));
 byId("delete-folder").addEventListener("click", () => {
   const folder = selectedFolder;
-  if (!folder || folder.name === "/" || !window.confirm(`Delete the empty folder “${folder.name}”?`)) return;
+  if (!folder || folder.name === "/" || !window.confirm(`Delete the empty folder "${folder.name}"?`)) return;
   void runAction(async () => {
     await request(`/folders/${encodeURIComponent(folder.id)}`, { method: "DELETE" });
     await loadFolders();
@@ -353,6 +368,10 @@ filePicker.addEventListener("change", () => {
   const [file] = filePicker.files;
   filePicker.value = "";
   if (!file || !selectedFolder) return;
+  if (file.size > 100 * 1024 * 1024) {
+    notice(workspaceStatus, "This file exceeds the 100 MiB upload limit. Choose a smaller file.", true);
+    return;
+  }
   if (pendingUpload && !window.confirm("Replace the interrupted upload with this file?")) return;
   pendingUpload = { file, folder: selectedFolder, transfer: null };
   void runAction(sendPendingUpload);

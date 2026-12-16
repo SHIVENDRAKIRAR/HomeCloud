@@ -199,7 +199,7 @@ function renderFiles(files) {
       });
     });
     const remove = fileAction("Delete", file, () => {
-      if (!window.confirm(`Permanently delete "${file.filename}"?`)) return;
+      if (!window.confirm(`Permanently delete “${file.filename}”?`)) return;
       void runAction(async () => {
         await request(`/files/${encodeURIComponent(file.id)}`, { method: "DELETE" });
         await selectFolder(selectedFolder);
@@ -230,7 +230,7 @@ async function sendPendingUpload() {
   uploadProgress.hidden = false;
   progress.value = 0;
   const label = byId("progress-label");
-  label.textContent = `Preparing ${file.name}.`;
+  label.textContent = `Preparing ${file.name}…`;
   try {
     if (!pending.transfer) {
       const response = await request("/transfers", {
@@ -245,7 +245,7 @@ async function sendPendingUpload() {
     let offset = state.offset;
     while (offset < file.size) {
       progress.value = Math.floor(100 * offset / file.size);
-      label.textContent = `${file.name}  ${folderLabel(folder)} � ${progress.value}%`;
+      label.textContent = `${file.name} → ${folderLabel(folder)} · ${progress.value}%`;
       const end = Math.min(offset + pending.transfer.chunk_size, file.size);
       const part = await request(`${path}/chunks?offset=${offset}`, {
         method: "PUT", body: file.slice(offset, end),
@@ -253,7 +253,7 @@ async function sendPendingUpload() {
       offset = (await part.json()).offset;
     }
     progress.value = 100;
-    label.textContent = `Saving ${file.name}.`;
+    label.textContent = `Saving ${file.name}…`;
     const saved = await (await request(`${path}/complete`, { method: "POST" })).json();
     pendingUpload = null;
     try {
@@ -266,7 +266,7 @@ async function sendPendingUpload() {
     notice(workspaceStatus, `Uploaded ${saved.filename}.`);
   } catch (error) {
     if (pendingUpload && (!error.status || error.status === 409 || error.status >= 500)) {
-      byId("resume-upload").textContent = `Retry upload � ${file.name}  ${folderLabel(folder)}`;
+      byId("resume-upload").textContent = `Retry upload · ${file.name} → ${folderLabel(folder)}`;
       byId("resume-upload").hidden = false;
       throw new Error(`${error.message} Keep this page open and retry to resume.`, { cause: error });
     } else {
@@ -356,7 +356,7 @@ byId("upload-button").addEventListener("click", () => filePicker.click());
 byId("refresh").addEventListener("click", () => runAction(() => loadFolders(selectedFolder?.id)));
 byId("delete-folder").addEventListener("click", () => {
   const folder = selectedFolder;
-  if (!folder || folder.name === "/" || !window.confirm(`Delete the empty folder "${folder.name}"?`)) return;
+  if (!folder || folder.name === "/" || !window.confirm(`Delete the empty folder “${folder.name}”?`)) return;
   void runAction(async () => {
     await request(`/folders/${encodeURIComponent(folder.id)}`, { method: "DELETE" });
     await loadFolders();

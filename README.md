@@ -83,12 +83,17 @@ Accounts are created on the host. For a database from the early unauthenticated 
 | An upload returns 413 or 507 | Check the upload or chunk size for 413 and the host's free disk space for 507. |
 | A remote URL cannot connect | Check the local health endpoint, then the Tailscale connection on both devices and the URL from `tailscale serve status`. |
 
-## Development
+## Tests and measurements
 
-Run the regression suite from the repository root. Tests create disposable databases and files.
+From the repository root, run the regression suite and the optional local benchmark. Both use disposable data. Substitute `.venv313` for `.venv` if that is your environment.
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe -m benchmarks.run
 ```
+
+The [GitHub Actions workflow](.github/workflows/tests.yml) runs the tests on Windows and Linux. The benchmark runs separately. On Windows with Python 3.13, five 16 MiB files reached median HTTP loopback speeds of **72.88 MiB/s upload** and **161.70 MiB/s download**. See the [workload and results](benchmarks/README.md) for restart recovery, concurrent transfers, memory measurements and deduplication.
+
+## Code map
 
 Start with `app/main.py` for HTTP routes, `app/transfers.py` for resumable writes, `app/storage.py` for ownership and logical files, and `app/blobs.py` for streaming and deletion. Account and session logic live in `app/accounts.py` and `app/sessions.py`. The browser client is in `web/` and schema migrations are in `migrations/`.

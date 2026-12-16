@@ -4,7 +4,7 @@ from alembic import context
 from sqlalchemy import URL, create_engine
 from sqlalchemy.pool import NullPool
 
-from storage import STORAGE_DIR
+from app.storage import STORAGE_DIR
 
 database_argument = context.config.attributes.get("database_path")
 if database_argument is None:

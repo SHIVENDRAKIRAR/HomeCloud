@@ -6,7 +6,7 @@ from pathlib import Path
 from secrets import token_bytes, token_urlsafe
 from time import time
 
-from accounts import DUMMY_PASSWORD_HASH, verify_password
+from app.accounts import DUMMY_PASSWORD_HASH, verify_password
 
 SESSION_LIFETIME_SECONDS = 8 * 60 * 60
 playback_key = token_bytes(32)

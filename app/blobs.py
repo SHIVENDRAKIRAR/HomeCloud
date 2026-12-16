@@ -12,7 +12,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import FileResponse, JSONResponse
 from starlette.types import Receive, Scope, Send
 
-from storage import validate_filename
+from app.storage import validate_filename
 
 logger = logging.getLogger(__name__)
 MIN_FREE_DISK_BYTES = 64 * 1024 * 1024

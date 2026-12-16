@@ -8,8 +8,8 @@ from errno import ENOSPC
 from time import time
 from uuid import uuid4
 
-from blobs import check_upload_space, cleanup_blob, write_upload_chunk
-from storage import publish_upload
+from app.blobs import check_upload_space, cleanup_blob, write_upload_chunk
+from app.storage import publish_upload
 
 CHUNK_BYTES = 4 * 1024 * 1024
 MAX_UPLOAD_BYTES = 100 * 1024 * 1024

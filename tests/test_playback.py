@@ -6,10 +6,10 @@ from pathlib import Path
 from time import time
 from unittest.mock import patch
 
-import main
-from database import upgrade_database
-from sessions import token_digest
-from storage import create_folder
+from app import main
+from app.database import upgrade_database
+from app.sessions import token_digest
+from app.storage import create_folder
 
 
 class PlaybackTests(unittest.IsolatedAsyncioTestCase):

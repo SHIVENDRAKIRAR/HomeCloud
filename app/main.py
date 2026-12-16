@@ -18,9 +18,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, SecretStr
 from starlette.concurrency import run_in_threadpool
 
-from blobs import DownloadResponse, check_upload_space, cleanup_blob, retry_pending_cleanup, write_upload_chunk
-from database import upgrade_database
-from sessions import (
+from app import transfers
+from app.blobs import DownloadResponse, check_upload_space, cleanup_blob, retry_pending_cleanup, write_upload_chunk
+from app.database import upgrade_database
+from app.sessions import (
     SESSION_LIFETIME_SECONDS,
     close_session,
     open_session,
@@ -29,7 +30,7 @@ from sessions import (
     session_owner,
     token_digest,
 )
-from storage import (
+from app.storage import (
     STORAGE_DIR,
     create_folder,
     delete_empty_folder,
@@ -43,9 +44,7 @@ from storage import (
     validate_filename,
 )
 
-import transfers
-from transfers import MAX_UPLOAD_BYTES
-WEB_DIR = Path(__file__).resolve().parent / "web"
+WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 FolderId = Annotated[int | None, Query(ge=1, le=2**63 - 1)]
 bearer = HTTPBearer(auto_error=False)
 login_slots = BoundedSemaphore(2)
@@ -211,7 +210,7 @@ async def upload(
             blob_path = Path(output.name)
             async for chunk in request.stream():
                 size += len(chunk)
-                if size > MAX_UPLOAD_BYTES:
+                if size > transfers.MAX_UPLOAD_BYTES:
                     raise HTTPException(status_code=413, detail="Upload exceeds 100 MiB.")
                 if chunk:
                     hasher.update(chunk)
@@ -325,7 +324,7 @@ def remove_file(file_id: str, session: CurrentSession) -> Response:
 
 class TransferStart(BaseModel):
     filename: str
-    size: int = Field(ge=0, le=MAX_UPLOAD_BYTES)
+    size: int = Field(ge=0, le=transfers.MAX_UPLOAD_BYTES)
     folder_id: int | None = Field(default=None, ge=1, le=2**63 - 1)
 
 

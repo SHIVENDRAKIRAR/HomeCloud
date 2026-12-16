@@ -7,4 +7,4 @@ if not exist "%PYTHON%" (
     echo Create the virtual environment first. See README.md for setup.
     exit /b 1
 )
-"%PYTHON%" -m uvicorn main:app --host 127.0.0.1 --port 8001 --workers 1
+"%PYTHON%" -m uvicorn app.main:app --host 127.0.0.1 --port 8001 --workers 1

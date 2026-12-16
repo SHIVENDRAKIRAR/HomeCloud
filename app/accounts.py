@@ -9,8 +9,8 @@ from hmac import compare_digest
 from pathlib import Path
 from secrets import token_bytes
 
-from database import upgrade_database
-from storage import STORAGE_DIR, available_filename
+from app.database import upgrade_database
+from app.storage import STORAGE_DIR, available_filename
 
 USERNAME_PATTERN = re.compile(r"[a-zA-Z0-9_-]{3,32}")
 PASSWORD_SCHEME = "scrypt:65536:8:2"

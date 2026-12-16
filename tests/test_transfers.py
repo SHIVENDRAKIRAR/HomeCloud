@@ -7,10 +7,10 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
-import transfers
-from blobs import active_downloads, cleanup_blob, retry_pending_cleanup
-from database import upgrade_database
-from storage import MAX_NAME_LENGTH, create_folder, delete_upload, download_target, list_uploads, register_upload, validate_filename
+from app import transfers
+from app.blobs import active_downloads, cleanup_blob, retry_pending_cleanup
+from app.database import upgrade_database
+from app.storage import MAX_NAME_LENGTH, create_folder, delete_upload, download_target, list_uploads, register_upload, validate_filename
 
 
 class TransferTests(unittest.TestCase):
@@ -60,7 +60,7 @@ class TransferTests(unittest.TestCase):
         key = self.start(len(data))
         args = self.directory, self.owner, key
         transfers.append(*args, 0, data)
-        with patch("storage.available_filename", side_effect=sqlite3.OperationalError("interrupted")):
+        with patch("app.storage.available_filename", side_effect=sqlite3.OperationalError("interrupted")):
             with self.assertRaises(sqlite3.OperationalError):
                 transfers.complete(*args)
         self.assertEqual(download_target(self.directory, self.owner, original.name)[1], original.name)
@@ -73,7 +73,7 @@ class TransferTests(unittest.TestCase):
 
     def test_sync_failure_does_not_acknowledge_chunk(self):
         args = self.directory, self.owner, self.start(3)
-        with patch("transfers.os.fsync", side_effect=OSError("interrupted")):
+        with patch("app.transfers.os.fsync", side_effect=OSError("interrupted")):
             with self.assertRaises(OSError):
                 transfers.append(*args, 0, b"old")
         self.assertEqual(transfers.status(*args)["offset"], 0)

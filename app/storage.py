@@ -4,7 +4,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Literal
 
-STORAGE_DIR = Path(__file__).resolve().parent / "data"
+STORAGE_DIR = Path(__file__).resolve().parents[1] / "data"
 MAX_NAME_LENGTH = 200
 
 

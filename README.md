@@ -11,7 +11,7 @@ git clone https://github.com/SHIVENDRAKIRAR/HomeCloud.git
 cd HomeCloud
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m accounts localuser
+.\.venv\Scripts\python.exe -m app.accounts localuser
 ```
 
 Choose a password of 15–128 characters when prompted. For each launch, run this from the HomeCloud folder.
@@ -73,12 +73,12 @@ Startup and new transfer creation clear records inactive for over 24 hours and r
 Accounts are created on the host. For a database from the early unauthenticated prototype, the host administrator can explicitly assign previously unowned files and folders to an existing account:
 
 ```powershell
-.\.venv\Scripts\python.exe -m accounts localuser --claim-existing
+.\.venv\Scripts\python.exe -m app.accounts localuser --claim-existing
 ```
 
 | Symptom | What to check |
 | --- | --- |
-| Port 8001 is occupied | Run `.\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8002 --workers 1` and use port 8002 in the browser and Tailscale target. |
+| Port 8001 is occupied | Run `.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8002 --workers 1` and use port 8002 in the browser and Tailscale target. |
 | A request returns 401 | Sign in again. Sessions expire after eight hours. API clients send the bearer token returned by `POST /login`. |
 | An upload returns 413 or 507 | Check the upload or chunk size for 413 and the host's free disk space for 507. |
 | A remote URL cannot connect | Check the local health endpoint, then the Tailscale connection on both devices and the URL from `tailscale serve status`. |
@@ -91,4 +91,4 @@ Run the regression suite from the repository root. Tests create disposable datab
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Start with `main.py` for HTTP routes, `transfers.py` for resumable writes, `storage.py` for ownership and logical files, and `blobs.py` for streaming and deletion. Account and session logic live in `accounts.py` and `sessions.py`. The browser client is in `web/` and schema migrations are in `migrations/`.
+Start with `app/main.py` for HTTP routes, `app/transfers.py` for resumable writes, `app/storage.py` for ownership and logical files, and `app/blobs.py` for streaming and deletion. Account and session logic live in `app/accounts.py` and `app/sessions.py`. The browser client is in `web/` and schema migrations are in `migrations/`.

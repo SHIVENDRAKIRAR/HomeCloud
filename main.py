@@ -96,6 +96,16 @@ app = FastAPI(lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=WEB_DIR), name="web")
 
 
+@app.exception_handler(transfers.TransferError)
+async def transfer_error(request: Request, error: transfers.TransferError) -> JSONResponse:
+    status = {
+        transfers.TransferNotFound: 404,
+        transfers.TransferConflict: 409,
+        transfers.InsufficientSpace: 507,
+    }.get(type(error), 400)
+    return JSONResponse({"detail": error.args[0]}, status_code=status)
+
+
 @app.exception_handler(RequestValidationError)
 async def hide_invalid_credentials(request: Request, error: RequestValidationError) -> JSONResponse:
     if request.scope.get("endpoint") is login:

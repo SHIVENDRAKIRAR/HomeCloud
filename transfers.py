@@ -8,8 +8,6 @@ from errno import ENOSPC
 from time import time
 from uuid import uuid4
 
-from fastapi import HTTPException
-
 from blobs import check_upload_space, cleanup_blob, write_upload_chunk
 from storage import publish_upload
 
@@ -17,6 +15,22 @@ CHUNK_BYTES = 4 * 1024 * 1024
 MAX_UPLOAD_BYTES = 100 * 1024 * 1024
 RETENTION = 24 * 3600
 logger = logging.getLogger(__name__)
+
+
+class TransferError(Exception):
+    """A rejected operation with a client-readable reason."""
+
+
+class TransferNotFound(TransferError):
+    pass
+
+
+class TransferConflict(TransferError):
+    pass
+
+
+class InsufficientSpace(TransferError):
+    pass
 
 
 @contextmanager
@@ -30,7 +44,7 @@ def connection(directory, *, write=False):
             yield db
     except (OSError, sqlite3.OperationalError) as error:
         if getattr(error, "errno", None) == ENOSPC or getattr(error, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL:
-            raise HTTPException(507, "Insufficient free storage.") from error
+            raise InsufficientSpace("Insufficient free storage.") from error
         raise
 
 
@@ -52,7 +66,7 @@ def create(directory, owner, folder, name, size):
     cleanup_expired(directory)
     with connection(directory, write=True) as db:
         if not db.execute("SELECT 1 FROM folders WHERE id=? AND owner_id=?", (folder, owner)).fetchone():
-            raise HTTPException(404, "Folder not found.")
+            raise TransferNotFound("Folder not found.")
         transfer_id = "transfer-" + uuid4().hex
         db.execute("INSERT INTO transfers(id,owner_id,folder_id,filename,size,touched) VALUES(?,?,?,?,?,?)",
                    (transfer_id, owner, folder, name, size, int(time())))
@@ -62,7 +76,7 @@ def create(directory, owner, folder, name, size):
 def lookup(db, owner, transfer_id):
     row = db.execute("SELECT * FROM transfers WHERE id=? AND owner_id=?", (transfer_id, owner)).fetchone()
     if row is None:
-        raise HTTPException(404, "Transfer not found.")
+        raise TransferNotFound("Transfer not found.")
     return row
 
 
@@ -78,13 +92,13 @@ def staged_blob(directory, row):
     blobs.mkdir(exist_ok=True)
     path = blobs / row["id"]
     if path.is_symlink():
-        raise HTTPException(409, "Invalid staged upload.")
+        raise TransferConflict("Invalid staged upload.")
     if not path.exists() and row["offset"]:
-        raise HTTPException(409, "Staged upload is missing committed bytes.")
+        raise TransferConflict("Staged upload is missing committed bytes.")
     with path.open("r+b" if path.exists() else "x+b") as stream:
         length = stream.seek(0, os.SEEK_END)
         if length < row["offset"]:
-            raise HTTPException(409, "Staged upload is missing committed bytes.")
+            raise TransferConflict("Staged upload is missing committed bytes.")
         stream.truncate(row["offset"])
         stream.seek(row["offset"])
         yield stream
@@ -94,10 +108,10 @@ def append(directory, owner, transfer_id, offset, chunk):
     with connection(directory, write=True) as db:
         row = lookup(db, owner, transfer_id)
         if row["saved_name"] is not None or row["offset"] != offset:
-            raise HTTPException(409, {"message": "Check the committed offset.", "offset": row["offset"]})
+            raise TransferConflict({"message": "Check the committed offset.", "offset": row["offset"]})
         end = offset + len(chunk)
         if not chunk or end > row["size"]:
-            raise HTTPException(400, "Chunk must fit the remaining file size.")
+            raise TransferError("Chunk must fit the remaining file size.")
         with staged_blob(directory, row) as stream:
             write_upload_chunk(directory, stream, chunk)
             os.fsync(stream.fileno())
@@ -111,9 +125,9 @@ def complete(directory, owner, transfer_id):
         name, digest = row["saved_name"], row["sha256"]
         if name is None:
             if row["offset"] != row["size"]:
-                raise HTTPException(409, "Upload is incomplete.")
+                raise TransferConflict("Upload is incomplete.")
             if not db.execute("SELECT 1 FROM folders WHERE id=? AND owner_id=?", (row["folder_id"], owner)).fetchone():
-                raise HTTPException(404, "Destination folder was deleted.")
+                raise TransferNotFound("Destination folder was deleted.")
             check_upload_space(directory)
             with staged_blob(directory, row) as stream:
                 stream.seek(0)
@@ -121,7 +135,7 @@ def complete(directory, owner, transfer_id):
                 while block := stream.read(1024 * 1024):
                     hasher.update(block)
                 digest = hasher.hexdigest()
-            name = publish_upload(db, owner, row["filename"], transfer_id, row["folder_id"], digest)
+            name = publish_upload(directory, db, owner, row["filename"], transfer_id, row["folder_id"], digest)
             db.execute("UPDATE transfers SET saved_name=?,sha256=?,touched=? WHERE id=?", (name, digest, int(time()), transfer_id))
     cleanup_blob(directory, transfer_id)
     return {"id": transfer_id, "filename": name, "size": row["size"], "sha256": digest}

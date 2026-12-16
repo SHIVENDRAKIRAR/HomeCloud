@@ -5,8 +5,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
-
-from fastapi import HTTPException
+from unittest.mock import patch
 
 import transfers
 from blobs import active_downloads, cleanup_blob, retry_pending_cleanup
@@ -28,6 +27,59 @@ class TransferTests(unittest.TestCase):
     def start(self, size):
         return transfers.create(self.directory, self.owner, self.folder, "notes.txt", size)["id"]
 
+    def test_duplicate_repairs_missing_or_corrupt_blob(self):
+        data = b"original"
+        first = self.start(len(data))
+        transfers.append(self.directory, self.owner, first, 0, data)
+        transfers.complete(self.directory, self.owner, first)
+        for damage in ("missing", "same size corruption"):
+            with self.subTest(damage=damage):
+                _, current = download_target(self.directory, self.owner, first)
+                path = self.directory / "blobs" / current
+                if damage == "missing":
+                    path.unlink()
+                else:
+                    path.write_bytes(b"damaged!")
+                second = self.start(len(data))
+                transfers.append(self.directory, self.owner, second, 0, data)
+                transfers.complete(self.directory, self.owner, second)
+                retry_pending_cleanup(self.directory)
+                for key in (first, second):
+                    _, blob = download_target(self.directory, self.owner, key)
+                    self.assertEqual((self.directory / "blobs" / blob).read_bytes(), data)
+
+    def test_repair_rollback_keeps_staged_bytes_for_retry(self):
+        data = b"verified"
+        digest = hashlib.sha256(data).hexdigest()
+        blobs = self.directory / "blobs"
+        blobs.mkdir()
+        original = blobs / "file-direct"
+        original.write_bytes(data)
+        register_upload(self.directory, self.owner, "direct.txt", original.name, self.folder, digest)
+        original.unlink()
+        key = self.start(len(data))
+        args = self.directory, self.owner, key
+        transfers.append(*args, 0, data)
+        with patch("storage.available_filename", side_effect=sqlite3.OperationalError("interrupted")):
+            with self.assertRaises(sqlite3.OperationalError):
+                transfers.complete(*args)
+        self.assertEqual(download_target(self.directory, self.owner, original.name)[1], original.name)
+        self.assertFalse(transfers.status(*args)["complete"])
+        self.assertEqual((blobs / key).read_bytes(), data)
+        transfers.complete(*args)
+        self.assertEqual(download_target(self.directory, self.owner, original.name)[1], key)
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_sync_failure_does_not_acknowledge_chunk(self):
+        args = self.directory, self.owner, self.start(3)
+        with patch("transfers.os.fsync", side_effect=OSError("interrupted")):
+            with self.assertRaises(OSError):
+                transfers.append(*args, 0, b"old")
+        self.assertEqual(transfers.status(*args)["offset"], 0)
+        transfers.append(*args, 0, b"new")
+        self.assertEqual(transfers.complete(*args)["sha256"], hashlib.sha256(b"new").hexdigest())
+
     def test_numbered_names_fit_the_filename_limit(self):
         for name in ("a" * 196 + ".pdf", "a." + "x" * 198):
             names = set()
@@ -47,9 +99,9 @@ class TransferTests(unittest.TestCase):
         with path.open("ab") as staged:
             staged.write(b"uncommitted tail")
         self.assertEqual(transfers.status(*args)["offset"], 3)
-        with self.assertRaises(HTTPException) as duplicate:
+        with self.assertRaises(transfers.TransferConflict) as duplicate:
             transfers.append(*args, 0, b"abc")
-        self.assertEqual(duplicate.exception.status_code, 409)
+        self.assertEqual(duplicate.exception.args[0]["offset"], 3)
         self.assertEqual(list_uploads(self.directory, self.folder), [])
         transfers.append(*args, 3, b"def")
         receipt = transfers.complete(*args)
@@ -64,13 +116,12 @@ class TransferTests(unittest.TestCase):
             try:
                 transfers.append(*args, 0, b"a")
                 return 200
-            except HTTPException as error:
-                return error.status_code
+            except transfers.TransferConflict:
+                return 409
         with ThreadPoolExecutor(2) as pool:
             self.assertEqual(sorted(pool.map(append_once, range(2))), [200, 409])
-        with self.assertRaises(HTTPException) as denied:
+        with self.assertRaises(transfers.TransferNotFound):
             transfers.complete(self.directory, self.owner + 1, key)
-        self.assertEqual(denied.exception.status_code, 404)
 
     def test_cleanup_preserves_completed_files(self):
         first, second, partial = self.start(0), self.start(0), self.start(4)

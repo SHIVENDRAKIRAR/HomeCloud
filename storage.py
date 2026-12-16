@@ -1,3 +1,4 @@
+import hashlib
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -87,8 +88,18 @@ def available_filename(
     return candidate
 
 
+def blob_matches(path: Path, digest: str) -> bool:
+    if path.is_symlink():
+        return False
+    try:
+        with path.open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").hexdigest() == digest
+    except FileNotFoundError:
+        return False
+
+
 def publish_upload(
-    database: sqlite3.Connection, owner_id: int, filename: str, file_id: str, folder_id: int, digest: str
+    storage_dir: Path, database: sqlite3.Connection, owner_id: int, filename: str, file_id: str, folder_id: int, digest: str
 ) -> str:
     database.execute(
         "INSERT INTO content_blobs(id, owner_id, sha256) VALUES (?, ?, ?) "
@@ -98,6 +109,18 @@ def publish_upload(
     blob_id = database.execute(
         "SELECT id FROM content_blobs WHERE owner_id=? AND sha256=?", (owner_id, digest)
     ).fetchone()[0]
+    if blob_id != file_id:
+        if not validate_filename(blob_id):
+            raise ValueError("Invalid stored blob ID.")
+        if not blob_matches(storage_dir / "blobs" / blob_id, digest):
+            # Keep the newly verified bytes. Move all references together, so
+            # rollback leaves the staged upload intact for a completion retry.
+            database.execute("PRAGMA defer_foreign_keys = ON")
+            database.execute("UPDATE content_blobs SET id = ? WHERE id = ?", (file_id, blob_id))
+            database.execute("UPDATE uploads SET blob_id = ? WHERE blob_id = ?", (file_id, blob_id))
+            database.execute("INSERT INTO pending_blob_deletions (file_id) VALUES (?)", (blob_id,))
+            blob_id = file_id
+
     candidate = available_filename(database, folder_id, filename)
     database.execute(
         "INSERT INTO uploads (name, file_id, folder_id, blob_id) VALUES (?, ?, ?, ?)",
@@ -117,7 +140,7 @@ def register_upload(storage_dir: Path, owner_id: int, filename: str, file_id: st
         ).fetchone() is None:
             return None
 
-        return publish_upload(database, owner_id, filename, file_id, folder_id, digest)
+        return publish_upload(storage_dir, database, owner_id, filename, file_id, folder_id, digest)
 
 
 def find_owned_upload(database: sqlite3.Connection, owner_id: int, file_id: str) -> tuple[str, int] | None:
